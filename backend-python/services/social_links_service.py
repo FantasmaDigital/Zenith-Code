@@ -44,6 +44,7 @@ _URL_RE = re.compile(r"(?:https?://)?(?:[\w-]+\.)*(?:%s)(?:/[^\s<>\"']*)?" % "|"
 
 _RESOLVE_TIMEOUT = 4.0
 _resolve_cache: Dict[str, Tuple[float, Dict[str, str]]] = {}
+_preview_hints: Dict[str, Tuple[float, Dict[str, str]]] = {}  # vista previa que trae WhatsApp, por URL
 _image_cache: Dict[str, Tuple[float, Optional[Tuple[bytes, str]]]] = {}
 _MAX_IMAGE_BYTES = 3_000_000
 _TOTAL_BUDGET = 6.0  # segundos máximos analizando enlaces antes de responder
@@ -176,6 +177,30 @@ def preview(url: str) -> Dict[str, str]:
     return data
 
 
+def remember_link_preview(message: str, title: str, description: str) -> None:
+    """Guarda la vista previa (título y texto) que WhatsApp generó para el enlace del mensaje. Sirve de respaldo
+    cuando la red social no deja leer la publicación desde el servidor."""
+    title, description = (title or "").strip()[:300], (description or "").strip()[:1500]
+    if not (title or description):
+        return
+    for url in extract_social_urls(message)[:1]:
+        _preview_hints[url] = (time.time(), {"title": title, "description": description})
+    if len(_preview_hints) > 500:
+        for key in sorted(_preview_hints, key=lambda k: _preview_hints[k][0])[:100]:
+            _preview_hints.pop(key, None)
+
+
+def _post_data(url: str) -> Dict[str, str]:
+    """Datos de la publicación: lo leído de la red y, donde falte, la vista previa de WhatsApp."""
+    data = dict(preview(url))
+    hint = _preview_hints.get(url)
+    if hint and time.time() - hint[0] < _CACHE_TTL:
+        for key in ("title", "description"):
+            if not data.get(key):
+                data[key] = hint[1][key]
+    return data
+
+
 def _resolve(url: str) -> str:
     """URL final + metadatos públicos en minúsculas (para reconocer la cuenta). Vacío si no se pudo leer."""
     return preview(url).get("raw", "")
@@ -239,8 +264,10 @@ def classify(url: str, accounts: List[Tuple[str, str]]) -> str:
     handle = _handle_from_url(url)
     if handle and own:
         return "official" if handle in own else "other"
-    data = preview(url)
+    data = _post_data(url)
     if not data.get("raw"):
+        if platform in ("facebook", "instagram") and _is_company_name(data.get("title", "")):
+            return "official"
         return "unknown" if own else "other"
     # Cuenta según la URL final y la canónica (og:url): /marca/posts/1, story.php?id=N, /N/posts/...
     final_handles = {h for h in (_handle_from_url(data.get("final_url", "")),
@@ -271,7 +298,7 @@ def analyze_message(user_message: str) -> List[Dict[str, str]]:
 
     def work(url: str) -> Dict[str, str]:
         verdict = classify(url, accounts)
-        data = preview(url) if verdict != "other" or not _handle_from_url(url) else {}
+        data = _post_data(url) if verdict != "other" or not _handle_from_url(url) else {}
         return {"url": url, "platform": _platform_of(urlparse(url).netloc) or "", "verdict": verdict,
                 "title": data.get("title", ""), "description": data.get("description", ""),
                 "image": data.get("image", "")}
@@ -301,6 +328,15 @@ def official_post_image(user_message: str) -> Optional[Tuple[bytes, str]]:
     return None
 
 
+def history_summary(user_message: str) -> str:
+    """Resumen corto de la publicación oficial compartida, para guardarlo en el historial junto a la URL."""
+    for item in analyze_message(user_message):
+        if item["verdict"] == "official" and (item["title"] or item["description"]):
+            platform = _PLATFORM_LABEL.get(item["platform"], "redes sociales")
+            return f'[Publicación de {platform}: {_clip(item["title"], 80)} — {_clip(item["description"], 300)}]'
+    return ""
+
+
 def social_context_note(user_message: str) -> str:
     """Nota para la IA cuando el cliente comparte una publicación de redes. Vacío si no hay enlaces."""
     items = analyze_message(user_message)
@@ -323,7 +359,10 @@ def social_context_note(user_message: str) -> str:
                     + (" La imagen de la publicación va adjunta." if item.get("image") else "")
                     + " Identifica el producto, promoción o servicio del que trata, crúzalo con el catálogo y la "
                     "información del negocio (precio, disponibilidad, detalles) y atiéndelo como vendedor, "
-                    "sin decir que leíste un enlace. " + ask)
+                    "sin decir que leíste un enlace. Su pregunta de ahora es ESA publicación: tu respuesta debe "
+                    "tratar sobre ese producto o servicio (qué es, qué incluye, precio y cómo adquirirlo). No "
+                    "retomes ni insistas con temas u ofertas anteriores de la conversación (pruebas gratis, otros "
+                    "productos) salvo que el cliente los pida. " + ask)
             else:
                 notes.append(
                     f"El cliente compartió una publicación de {platform} de las cuentas OFICIALES de {company}, "

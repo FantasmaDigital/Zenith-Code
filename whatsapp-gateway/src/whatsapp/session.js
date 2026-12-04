@@ -17,6 +17,9 @@ const reconnection = require('./reconnection');
 const { AuthBackup, listTenants } = require('./authBackup');
 const { forwardToPythonBackend } = require('../bridge/pythonBridge');
 
+// Los videos van enteros al modelo (Gemini acepta ~20 MB por petición, contando el base64)
+const VIDEO_MAX_BYTES = 14 * 1024 * 1024;
+
 // Mismo formato que el backend (services/tenant_service.py: SLUG_RE) + la empresa principal «default».
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
 
@@ -406,9 +409,25 @@ class WhatsAppSession {
     const mediaPayload = {};
     await this._attachMedia(msg, unwrapped.audioMessage, 'audio', mediaPayload);
     await this._attachMedia(msg, unwrapped.imageMessage, 'image', mediaPayload);
+    // Videos (p. ej. un reel o anuncio reenviado de nuestras redes)
+    const video = unwrapped.videoMessage || unwrapped.ptvMessage;
+    if (video) {
+      await this._attachMedia(msg, video, 'video', mediaPayload, VIDEO_MAX_BYTES);
+      if (!mediaPayload.videoBase64 && !mediaPayload.imageBase64 && video.jpegThumbnail?.length) {
+        // Video demasiado grande o no se pudo descargar: al menos la miniatura
+        mediaPayload.imageBase64 = Buffer.from(video.jpegThumbnail).toString('base64');
+        mediaPayload.imageMimeType = 'image/jpeg';
+      }
+    }
+    // Vista previa del enlace (título y texto) que WhatsApp ya trae: respaldo si la red no deja leer la publicación
+    const ext = unwrapped.extendedTextMessage;
+    if (ext && (ext.title || ext.description)) {
+      mediaPayload.linkTitle = String(ext.title || '').slice(0, 500);
+      mediaPayload.linkDescription = String(ext.description || '').slice(0, 3000);
+    }
 
     // Reacciones, stickers, mensajes de protocolo, etc.: nada que responder
-    if (!text && !mediaPayload.audioBase64 && !mediaPayload.imageBase64) return;
+    if (!text && !mediaPayload.audioBase64 && !mediaPayload.imageBase64 && !mediaPayload.videoBase64) return;
 
     const aiResponse = await forwardToPythonBackend(
       senderPhone,
@@ -434,11 +453,12 @@ class WhatsAppSession {
     }
   }
 
-  async _attachMedia(msg, mediaMsg, kind, payload) {
+  async _attachMedia(msg, mediaMsg, kind, payload, maxBytes = config.maxMediaBytes) {
     if (!mediaMsg) return;
+    const limit = Math.min(maxBytes, config.maxMediaBytes);
     const size = Number(mediaMsg.fileLength?.toNumber?.() ?? mediaMsg.fileLength ?? 0);
-    if (size && size > config.maxMediaBytes) {
-      console.warn(`[WhatsAppSession:${this.tenantId}] ${kind} de ${size} bytes ignorado (máximo ${config.maxMediaBytes}).`);
+    if (size && size > limit) {
+      console.warn(`[WhatsAppSession:${this.tenantId}] ${kind} de ${size} bytes ignorado (máximo ${limit}).`);
       return;
     }
     try {
@@ -446,8 +466,10 @@ class WhatsAppSession {
         logger: this.logger,
         reuploadRequest: this.sock?.updateMediaMessage
       });
+      if (buffer.length > limit) return;
       payload[`${kind}Base64`] = buffer.toString('base64');
-      payload[`${kind}MimeType`] = mediaMsg.mimetype || (kind === 'audio' ? 'audio/ogg; codecs=opus' : 'image/jpeg');
+      payload[`${kind}MimeType`] = mediaMsg.mimetype ||
+        ({ audio: 'audio/ogg; codecs=opus', video: 'video/mp4' }[kind] || 'image/jpeg');
     } catch (e) {
       console.error(`[WhatsAppSession:${this.tenantId}] Error descargando ${kind}:`, e.message);
     }

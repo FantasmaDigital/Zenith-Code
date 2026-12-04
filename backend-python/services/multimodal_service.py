@@ -5,6 +5,15 @@ from google.genai import types
 
 logger = logging.getLogger("asistente_operativo.multimodal")
 
+# Los clientes suelen reenviar videos de las redes de la empresa (reels, anuncios) para preguntar por lo que muestran
+VIDEO_NOTE = (
+    "[Video que envió el cliente (suele ser una publicación o anuncio de nuestras redes). Mira y escucha qué "
+    "producto, servicio o promoción muestra y responde sobre ESO: qué es, qué incluye y, si está en el catálogo, "
+    "precio y cómo adquirirlo. Su pregunta de ahora es ese video: no retomes ni insistas con temas u ofertas "
+    "anteriores de la conversación salvo que los pida. Si el video no es nuestro o no se entiende, pregúntale "
+    "con amabilidad qué le interesa. No inventes precios ni detalles que no estén en la información del negocio.]"
+)
+
 class MultimodalService:
     """
     Servicio de dominio para sanitizar, decodificar y estructurar
@@ -47,7 +56,9 @@ class MultimodalService:
         audio_base64: Optional[str] = None,
         audio_mime_type: Optional[str] = "audio/ogg",
         image_base64: Optional[str] = None,
-        image_mime_type: Optional[str] = "image/jpeg"
+        image_mime_type: Optional[str] = "image/jpeg",
+        video_base64: Optional[str] = None,
+        video_mime_type: Optional[str] = "video/mp4"
     ) -> Tuple[List[types.Part], str]:
         """
         Construye la lista de partes de Gemini (texto, audio y/o imagen) y genera
@@ -77,6 +88,15 @@ class MultimodalService:
                 parts.append(types.Part.from_text(text="[Imagen del cliente: respóndele según lo que muestra.]"))
                 history_labels.append("🖼️ [Comprobante / Imagen]")
                 logger.info(f"[MultimodalService] Imagen procesada exitosamente ({len(image_bytes)} bytes, {clean_mime})")
+
+        if video_base64:
+            video_bytes = cls.decode_base64_media(video_base64)
+            if video_bytes:
+                clean_mime = cls.sanitize_mime_type(video_mime_type, default="video/mp4")
+                parts.append(types.Part.from_bytes(data=video_bytes, mime_type=clean_mime))
+                parts.append(types.Part.from_text(text=VIDEO_NOTE))
+                history_labels.append("🎬 [Video]")
+                logger.info(f"[MultimodalService] Video procesado exitosamente ({len(video_bytes)} bytes, {clean_mime})")
 
         if not parts:
             parts.append(types.Part.from_text(text="[Mensaje sin contenido visible]"))

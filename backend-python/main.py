@@ -1030,12 +1030,20 @@ def chat_direct(request: ChatRequest, caller: str = Depends(require_auth)):
     user_text = (request.message or "").strip()
     has_audio = bool(request.audio_base64 and request.audio_base64.strip())
     has_image = bool(request.image_base64 and request.image_base64.strip())
+    has_video = bool(request.video_base64 and request.video_base64.strip())
 
-    if not user_text and not has_audio and not has_image:
+    if not user_text and not has_audio and not has_image and not has_video:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Debe proporcionarse un mensaje de texto, nota de voz o imagen."
+            detail="Debe proporcionarse un mensaje de texto, nota de voz, imagen o video."
         )
+    if user_text and (request.link_title or request.link_description):
+        # Vista previa que WhatsApp ya trae del enlace: sirve aunque la red social no deje leer la publicación
+        try:
+            from services.social_links_service import remember_link_preview
+            remember_link_preview(user_text, request.link_title or "", request.link_description or "")
+        except Exception as e:
+            logger.debug(f"No se pudo guardar la vista previa del enlace: {e}")
 
     # Con Meta Cloud API como canal activo, el gateway Baileys no debe responder (respuesta vacía = silencio)
     if caller == "internal" and whatsapp_service.channel == "meta":
@@ -1054,7 +1062,7 @@ def chat_direct(request: ChatRequest, caller: str = Depends(require_auth)):
     is_handoff_active, remaining_hours = lead_service.is_in_human_handoff(request.session_id, touch_activity=True)
     if is_handoff_active:
         # La IA no responde, pero el mensaje sí queda en el historial del cliente
-        incoming = user_text or ("🎙️ [Nota de voz]" if has_audio else "🖼️ [Imagen]")
+        incoming = user_text or ("🎙️ [Nota de voz]" if has_audio else "🎬 [Video]" if has_video else "🖼️ [Imagen]")
         lead_service.add_message(request.session_id, "user", incoming)
         if has_audio:
             _keep_voice_note(request.session_id, request.audio_base64, request.audio_mime_type)
@@ -1077,7 +1085,9 @@ def chat_direct(request: ChatRequest, caller: str = Depends(require_auth)):
         audio_base64=request.audio_base64,
         audio_mime_type=request.audio_mime_type,
         image_base64=request.image_base64,
-        image_mime_type=request.image_mime_type
+        image_mime_type=request.image_mime_type,
+        video_base64=request.video_base64,
+        video_mime_type=request.video_mime_type
     )
     if has_audio:
         _keep_voice_note(request.session_id, request.audio_base64, request.audio_mime_type)

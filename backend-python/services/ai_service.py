@@ -42,6 +42,8 @@ class AIServiceRouter:
         audio_mime_type: str = "audio/ogg",
         image_base64: str = None,
         image_mime_type: str = "image/jpeg",
+        video_base64: str = None,
+        video_mime_type: str = "video/mp4",
         **kwargs
     ) -> str:
         from services import metrics_service as metrics
@@ -50,7 +52,7 @@ class AIServiceRouter:
         model = settings.GEMINI_MODEL if engine_name == "gemini" else settings.OPENAI_MODEL
         try:
             reply = self._run_engine(engine_name, session_id, user_message, audio_base64, audio_mime_type,
-                                     image_base64, image_mime_type)
+                                     image_base64, image_mime_type, video_base64, video_mime_type)
         except Exception as e:
             metrics.metrics_service.record_run(session_id, engine_name, model, started, "error", str(e))
             raise
@@ -59,7 +61,7 @@ class AIServiceRouter:
         return reply
 
     def _run_engine(self, engine_name, session_id, user_message, audio_base64, audio_mime_type,
-                    image_base64, image_mime_type) -> str:
+                    image_base64, image_mime_type, video_base64=None, video_mime_type="video/mp4") -> str:
         if engine_name == "gemini":
             reply = gemini_service.execute_reply(
                 session_id=session_id,
@@ -67,7 +69,9 @@ class AIServiceRouter:
                 audio_base64=audio_base64,
                 audio_mime_type=audio_mime_type,
                 image_base64=image_base64,
-                image_mime_type=image_mime_type
+                image_mime_type=image_mime_type,
+                video_base64=video_base64,
+                video_mime_type=video_mime_type
             )
         else:
             reply = openai_service.execute_reply(session_id=session_id, user_message=user_message or "[Audio/Imagen]")
@@ -100,7 +104,9 @@ class AIServiceRouter:
         audio_base64: str = None,
         audio_mime_type: str = "audio/ogg",
         image_base64: str = None,
-        image_mime_type: str = "image/jpeg"
+        image_mime_type: str = "image/jpeg",
+        video_base64: str = None,
+        video_mime_type: str = "video/mp4"
     ) -> str:
         primary = self.primary_provider
         fallback = self.fallback_provider
@@ -115,7 +121,9 @@ class AIServiceRouter:
                 audio_base64=audio_base64,
                 audio_mime_type=audio_mime_type,
                 image_base64=image_base64,
-                image_mime_type=image_mime_type
+                image_mime_type=image_mime_type,
+                video_base64=video_base64,
+                video_mime_type=video_mime_type
             )
         except Exception as primary_err:
             logger.warning(
@@ -132,7 +140,9 @@ class AIServiceRouter:
                 audio_base64=audio_base64,
                 audio_mime_type=audio_mime_type,
                 image_base64=image_base64,
-                image_mime_type=image_mime_type
+                image_mime_type=image_mime_type,
+                video_base64=video_base64,
+                video_mime_type=video_mime_type
             )
             logger.info(
                 f"[AI Failover] ✅ Respuesta generada exitosamente con el proveedor de respaldo ({fallback.upper()})."
@@ -154,6 +164,8 @@ class AIServiceRouter:
             history_entry = f"🎙️ [Nota de voz] {history_entry}".strip()
         if image_base64:
             history_entry = f"🖼️ [Comprobante / Imagen] {history_entry}".strip()
+        if video_base64:
+            history_entry = f"🎬 [Video] {history_entry}".strip()
         lead_service.add_message(session_id, "user", history_entry or "[Audio/Imagen]")
         lead_service.add_message(session_id, "assistant", fallback_msg)
         return fallback_msg

@@ -8,6 +8,10 @@ class ChatRequest(BaseModel):
     audio_mime_type: Optional[str] = Field(default="audio/ogg; codecs=opus", description="Tipo MIME del audio")
     image_base64: Optional[str] = Field(default=None, description="Imagen o captura de comprobante bancario en base64")
     image_mime_type: Optional[str] = Field(default="image/jpeg", description="Tipo MIME de la imagen")
+    video_base64: Optional[str] = Field(default=None, description="Video (p. ej. una publicación reenviada) en base64")
+    video_mime_type: Optional[str] = Field(default="video/mp4", description="Tipo MIME del video")
+    link_title: Optional[str] = Field(default=None, max_length=500, description="Título de la vista previa del enlace (WhatsApp)")
+    link_description: Optional[str] = Field(default=None, max_length=3000, description="Texto de la vista previa del enlace (WhatsApp)")
     contact_name: Optional[str] = Field(default=None, max_length=120, description="Nombre de perfil del cliente en WhatsApp")
     contact_avatar: Optional[str] = Field(default=None, max_length=1000, description="URL de la foto de perfil de WhatsApp")
 
@@ -16,7 +20,8 @@ class ChatRequest(BaseModel):
         has_text = bool(self.message and self.message.strip())
         has_audio = bool(self.audio_base64 and self.audio_base64.strip())
         has_image = bool(self.image_base64 and self.image_base64.strip())
-        return has_text or has_audio or has_image
+        has_video = bool(self.video_base64 and self.video_base64.strip())
+        return has_text or has_audio or has_image or has_video
 
 class ChatResponse(BaseModel):
     session_id: str = Field(..., description="ID de sesión o número de WhatsApp")
