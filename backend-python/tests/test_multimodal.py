@@ -68,7 +68,7 @@ class TestMultimodalArchitecture(unittest.TestCase):
             "image_base64": None
         })
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Debe proporcionarse un mensaje de texto, nota de voz o imagen", response.json()["detail"])
+        self.assertIn("Debe proporcionarse un mensaje de texto, nota de voz, imagen o video", response.json()["detail"])
 
     def test_voice_note_end_to_end(self):
         """Verifica procesamiento de nota de voz con registro adecuado en historial."""
