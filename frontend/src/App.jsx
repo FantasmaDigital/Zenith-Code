@@ -2262,7 +2262,9 @@ function Dashboard({ onLogout }) {
               )}
               <span className={`text-zinc-600 ${isSuperadmin() ? '' : 'hidden sm:inline'}`}>/</span>
               <span className="text-zinc-200 font-medium truncate min-w-0">
-                {ROUTES[activeTab]?.breadcrumb || 'Knowledge Base'}
+                {activeTab === 'services'
+                  ? ({ services: 'Servicios', leads: 'Leads / CRM', proposals: 'Propuestas', stats: 'Estadísticas', settings: 'Configuración', guide: 'Guía' }[servicesSubTab] || 'Servicios Profesionales')
+                  : (ROUTES[activeTab]?.breadcrumb || ROUTES[activeTab]?.label || '')}
               </span>
             </div>
           </div>
