@@ -162,7 +162,7 @@ class GeminiService:
 
         # Datos volátiles (hora, abierto/cerrado, stock) van aquí y no en el system prompt, para que este
         # sea idéntico entre mensajes y se sirva desde el caché de contexto.
-        live = get_live_context(session_id)
+        live = get_live_context(session_id, user_message)
         if live:
             current_parts = [types.Part.from_text(text=live)] + list(current_parts)
 

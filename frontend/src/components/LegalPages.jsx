@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Cookie, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, Cookie, FileText, ShieldCheck, X } from 'lucide-react';
 
 // Datos del responsable, configurables en el build (nada personal fijo en el código)
 const LEGAL = {
@@ -10,7 +10,8 @@ const LEGAL = {
   updated: '12 de noviembre de 2026',
 };
 
-export const LEGAL_ROUTES = { privacidad: 'privacy', cookies: 'cookies' };
+export const LEGAL_ROUTES = { privacidad: 'privacy', cookies: 'cookies', terminos: 'terms' };
+const TERMS_UPDATED = '14 de noviembre de 2026';
 export const getLegalPage = () => {
   const first = (window.location.pathname.split('/').filter(Boolean)[0] || '').toLowerCase();
   return LEGAL_ROUTES[first] || null;
@@ -101,6 +102,72 @@ function PrivacyContent() {
   );
 }
 
+function TermsContent() {
+  return (
+    <>
+      <Section title="1. Aceptación">
+        <p>Estos Términos regulan el uso de {LEGAL.product}, servicio operado por {LEGAL.company} («nosotros»). Al crear una cuenta, iniciar una prueba gratis o suscribirte a un plan, el negocio que se registra («el Cliente») y la persona que lo registra en su nombre aceptan estos Términos y la <a href="/privacidad" className="underline text-zinc-100">Política de privacidad</a>. Quien acepta declara ser mayor de edad y tener facultades para obligar al negocio.</p>
+      </Section>
+      <Section title="2. El servicio">
+        <p>{LEGAL.product} es un software como servicio que permite atender clientes por WhatsApp con un asistente de inteligencia artificial y administrar la operación del negocio (bandeja, clientes, pedidos, citas, inventario, caja, fidelidad y facturación, según el plan). Podemos mejorar, cambiar o retirar funciones; si un cambio reduce de forma importante lo contratado, lo avisaremos con anticipación razonable.</p>
+      </Section>
+      <Section title="3. Prueba gratis de 7 días">
+        <List items={[
+          'Las cuentas se crean después de solicitar una demo. Tras la demo, y a nuestro criterio, activamos una prueba gratis de 7 días naturales, una sola vez por negocio.',
+          'La prueba no requiere tarjeta y no genera ningún cobro. Al terminar, el panel se pausa hasta que el Cliente se suscriba; la información se conserva al menos 30 días para que pueda continuar donde la dejó.',
+          'Al suscribirse con PayPal, el plan incluye un periodo inicial sin cobro de 7 días; el primer cobro ocurre al terminarlo y, si el Cliente cancela antes, no se le cobra.',
+          'Podemos negar o terminar una prueba si detectamos abuso (por ejemplo, solicitudes repetidas para encadenar pruebas).',
+        ]} />
+      </Section>
+      <Section title="4. Planes, precios y pagos">
+        <List items={[
+          'Los precios se publican en este sitio en dólares de los Estados Unidos (USD) y no incluyen IVA ni otros impuestos aplicables, que se agregarán cuando corresponda.',
+          'Las suscripciones son mensuales o anuales, se cobran por adelantado y se renuevan automáticamente al final de cada periodo mediante PayPal (cuenta PayPal o tarjeta), hasta que el Cliente cancele.',
+          'Los límites de cada plan (respuestas de IA al mes, usuarios, números y módulos) se muestran en la página de planes. Si se superan, podemos ofrecer paquetes adicionales o el cambio a un plan superior; no se cobra ningún extra sin que el Cliente lo acepte.',
+          'Si un cobro falla, PayPal lo reintentará. Tras dos intentos fallidos la suscripción puede suspenderse y el panel pausarse hasta regularizar el pago.',
+          'Podemos cambiar los precios con al menos 30 días de aviso por correo; el nuevo precio aplica desde la siguiente renovación. Si el Cliente no está de acuerdo puede cancelar antes de esa fecha.',
+        ]} />
+      </Section>
+      <Section title="5. Cancelación y reembolsos">
+        <List items={[
+          'El Cliente puede cancelar en cualquier momento desde el panel (Ajustes → Suscripción) o desde su cuenta de PayPal. No hay contrato de permanencia ni penalidad.',
+          'Al cancelar, el servicio sigue disponible hasta el final del periodo ya pagado (más 5 días de gracia) y después se pausa.',
+          'Los pagos ya realizados no son reembolsables, salvo cuando la ley aplicable lo exija o cuando el servicio haya fallado por causas atribuibles a nosotros de forma que no pudo usarse; en ese caso se reembolsa la parte proporcional.',
+          'Los planes anuales cancelados durante los primeros 14 días después del primer cobro se reembolsan completos.',
+        ]} />
+      </Section>
+      <Section title="6. Obligaciones del Cliente">
+        <List items={[
+          'Mantener seguras sus contraseñas y responder por lo que hagan los usuarios que invite.',
+          'Proporcionar información veraz sobre su negocio y revisar la que carga para que use el asistente (precios, horarios, políticas).',
+          'Contar con la base legal para escribir a sus clientes y respetar las solicitudes de no recibir mensajes.',
+          'Cumplir las Condiciones y Políticas de WhatsApp y de Meta. El Cliente es responsable del número que conecta; WhatsApp puede restringir o bloquear números por su propia decisión, sin responsabilidad nuestra.',
+          'No usar el servicio para spam, mensajes masivos no solicitados, fraude, contenido ilegal, suplantación ni actividades que vulneren derechos de terceros.',
+        ]} />
+        <p>Podemos suspender una cuenta que incumpla estas obligaciones, avisando cuando sea posible.</p>
+      </Section>
+      <Section title="7. Inteligencia artificial">
+        <p>Las respuestas del asistente se generan automáticamente y pueden contener errores. El Cliente es responsable de configurar y supervisar su asistente y de lo que este comunica en su nombre; el panel le permite revisar conversaciones y tomar el control en cualquier momento. No garantizamos que el asistente cierre ventas ni resultados comerciales concretos.</p>
+      </Section>
+      <Section title="8. Datos e información del Cliente">
+        <p>La información que el Cliente y sus clientes cargan o generan en {LEGAL.product} pertenece al Cliente. La tratamos por su cuenta y solo para prestar el servicio, según la Política de privacidad. El Cliente puede solicitar una copia de sus datos mientras su cuenta esté activa o dentro de los 30 días posteriores a la pausa; después podemos eliminarlos, salvo lo que la ley obligue a conservar.</p>
+      </Section>
+      <Section title="9. Propiedad intelectual">
+        <p>El software, la marca {LEGAL.product} y sus contenidos son de {LEGAL.company}. La suscripción otorga una licencia de uso no exclusiva e intransferible mientras esté vigente. No está permitido copiar, revender, descompilar ni ofrecer el servicio a terceros sin autorización escrita.</p>
+      </Section>
+      <Section title="10. Disponibilidad y responsabilidad">
+        <p>Trabajamos para mantener el servicio disponible y seguro, pero puede haber interrupciones por mantenimiento o por fallas de terceros (WhatsApp/Meta, PayPal, proveedores de IA, alojamiento o internet). El servicio se ofrece «tal cual». En la medida permitida por la ley, no respondemos por daños indirectos, lucro cesante ni pérdida de ventas, y nuestra responsabilidad total frente al Cliente se limita al monto que este pagó en los 3 meses anteriores al hecho que la origina.</p>
+      </Section>
+      <Section title="11. Cambios a estos Términos">
+        <p>Podemos actualizar estos Términos. Publicaremos la nueva versión en esta página y, si el cambio es relevante, avisaremos por correo con al menos 15 días de anticipación. Seguir usando el servicio después de esa fecha implica aceptarla.</p>
+      </Section>
+      <Section title="12. Ley aplicable y contacto">
+        <p>Estos Términos se rigen por las leyes de la República de {LEGAL.country}, incluida la Ley de Protección al Consumidor cuando sea aplicable. Cualquier controversia se intentará resolver primero de forma directa; de no lograrse, se someterá a los tribunales competentes de San Salvador. Para dudas, soporte o reclamos escríbenos a {contact}.</p>
+      </Section>
+    </>
+  );
+}
+
 function CookiesContent() {
   return (
     <>
@@ -129,7 +196,8 @@ function CookiesContent() {
 
 export function LegalPage({ page }) {
   const isPrivacy = page === 'privacy';
-  const title = isPrivacy ? 'Política de privacidad' : 'Política de cookies';
+  const isTerms = page === 'terms';
+  const title = isTerms ? 'Términos y condiciones' : isPrivacy ? 'Política de privacidad' : 'Política de cookies';
   useEffect(() => { document.title = `${title} · ${LEGAL.product}`; window.scrollTo(0, 0); }, [title]);
   const back = () => (window.history.length > 1 ? window.history.back() : window.location.assign('/'));
 
@@ -143,12 +211,13 @@ export function LegalPage({ page }) {
       </header>
       <main className="max-w-3xl mx-auto px-4 pb-16">
         <div className="flex items-center gap-2 text-zinc-400 text-sm">
-          {isPrivacy ? <ShieldCheck size={16} /> : <Cookie size={16} />} {LEGAL.company}
+          {isTerms ? <FileText size={16} /> : isPrivacy ? <ShieldCheck size={16} /> : <Cookie size={16} />} {LEGAL.company}
         </div>
         <h1 className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-1 text-sm text-zinc-500">Última actualización: {LEGAL.updated}</p>
-        <div className="mt-8 space-y-8">{isPrivacy ? <PrivacyContent /> : <CookiesContent />}</div>
+        <p className="mt-1 text-sm text-zinc-500">Última actualización: {isTerms ? TERMS_UPDATED : LEGAL.updated}</p>
+        <div className="mt-8 space-y-8">{isTerms ? <TermsContent /> : isPrivacy ? <PrivacyContent /> : <CookiesContent />}</div>
         <nav className="mt-12 pt-6 border-t border-[#222] flex flex-wrap gap-4 text-sm text-zinc-400">
+          <a href="/terminos" className="hover:text-white">Términos y condiciones</a>
           <a href="/privacidad" className="hover:text-white">Política de privacidad</a>
           <a href="/cookies" className="hover:text-white">Política de cookies</a>
         </nav>
@@ -160,6 +229,7 @@ export function LegalPage({ page }) {
 export function LegalLinks({ className = '' }) {
   return (
     <nav className={`flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-zinc-500 ${className}`}>
+      <a href="/terminos" className="hover:text-zinc-300">Términos</a>
       <a href="/privacidad" className="hover:text-zinc-300">Privacidad</a>
       <a href="/cookies" className="hover:text-zinc-300">Cookies</a>
     </nav>

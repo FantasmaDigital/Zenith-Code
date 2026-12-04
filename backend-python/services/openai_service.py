@@ -70,7 +70,7 @@ class OpenAIService:
 
         recent_history = session.messages[-10:]
         messages.extend(recent_history)
-        live = get_live_context(session_id)  # datos volátiles fuera del system prompt para no romper el caché
+        live = get_live_context(session_id, user_message)  # datos volátiles fuera del system prompt para no romper el caché
         messages.append({"role": "user", "content": f"{live}\n{user_message}" if live else user_message})
 
         # Bucle de herramientas; si el área deriva a otra, la nueva responde en este mismo turno (una vez)
