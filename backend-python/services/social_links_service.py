@@ -79,6 +79,13 @@ def _handle_from_url(url: str) -> Optional[str]:
         return None
     if platform == "linkedin" and segs[0] in ("company", "in", "school") and len(segs) > 1:
         return segs[1].lower()
+    if platform == "facebook":
+        # Páginas sin nombre de usuario: profile.php?id=N, story.php?...&id=N, /people/Nombre/N, /N/posts/...
+        page_id = parse_qs(p.query).get("id", [""])[0]
+        if segs[0].lower() in ("profile.php", "story.php", "permalink.php") and page_id.isdigit():
+            return page_id
+        if segs[0].lower() == "people" and len(segs) > 2 and segs[2].isdigit():
+            return segs[2]
     first = segs[0].lstrip("@").lower()
     if first in _NON_HANDLE or first.endswith(".php"):
         return None
@@ -209,23 +216,43 @@ def post_image(url: str) -> Optional[Tuple[bytes, str]]:
     return result
 
 
+def _norm_name(text: str) -> str:
+    import unicodedata
+    text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]", "", text)
+
+
+def _is_company_name(title: str) -> bool:
+    """El título Open Graph de Facebook/Instagram es el nombre de la página ('Perfumes Lux' o 'Perfumes Lux
+    (@perfumeslux)'): si coincide con el nombre de la empresa, la publicación es suya."""
+    company = _norm_name(getattr(settings, "COMPANY_NAME", None) or "")
+    if len(company) < 4:
+        return False
+    title = re.split(r"\s*[(|•·]|\s[-–]\s", title or "", maxsplit=1)[0]
+    return _norm_name(title) == company
+
+
 def classify(url: str, accounts: List[Tuple[str, str]]) -> str:
     """'official' | 'other' | 'unknown'"""
     platform = _platform_of(urlparse(url).netloc)
     own = [h for p, h in accounts if p == platform]
-    if not own:
-        return "other"
     handle = _handle_from_url(url)
-    if handle:
+    if handle and own:
         return "official" if handle in own else "other"
-    resolved = _resolve(url)
-    if not resolved:
-        return "unknown"
-    final_handle = _handle_from_url(resolved.split(" ", 1)[0])
-    if final_handle:
-        return "official" if final_handle in own else "other"
-    if any(re.search(r"(?<![\w.])@?%s(?![\w.])" % re.escape(h), resolved) for h in own):
+    data = preview(url)
+    if not data.get("raw"):
+        return "unknown" if own else "other"
+    # Cuenta según la URL final y la canónica (og:url): /marca/posts/1, story.php?id=N, /N/posts/...
+    final_handles = {h for h in (_handle_from_url(data.get("final_url", "")),
+                                 _handle_from_url(data.get("canonical", ""))) if h}
+    if own and final_handles & set(own):
         return "official"
+    if own and any(re.search(r"(?<![\w.])@?%s(?![\w.])" % re.escape(h), data["raw"]) for h in own):
+        return "official"
+    if platform in ("facebook", "instagram") and _is_company_name(data.get("title", "")):
+        return "official"
+    if final_handles or not own:
+        return "other"
     return "unknown"
 
 
@@ -243,7 +270,7 @@ def analyze_message(user_message: str) -> List[Dict[str, str]]:
     accounts = official_accounts()
 
     def work(url: str) -> Dict[str, str]:
-        verdict = classify(url, accounts) if accounts else "unconfigured"
+        verdict = classify(url, accounts)
         data = preview(url) if verdict != "other" or not _handle_from_url(url) else {}
         return {"url": url, "platform": _platform_of(urlparse(url).netloc) or "", "verdict": verdict,
                 "title": data.get("title", ""), "description": data.get("description", ""),
