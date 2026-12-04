@@ -3893,7 +3893,7 @@ function Dashboard({ onLogout }) {
                       <span className="text-[11px] text-zinc-500 mt-1 block">URL oficial referenciada por el bot en cotizaciones y consultas.</span>
                     </div>
 
-                    <div className="md:col-span-2">
+                    <div className="md:col-span-2 min-w-0">
                       <label className="block text-xs font-medium text-zinc-300 mb-2">Redes Sociales Oficiales</label>
                       <SocialLinksEditor
                         value={settingsForm.social_links}

@@ -64,38 +64,39 @@ export default function SocialLinksEditor({ value, onChange }) {
   const remove = idx => onChange(links.filter((_, i) => i !== idx).join('\n'));
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 min-w-0 w-full">
       {links.map((link, idx) => {
         const net = detectNetwork(link);
         return (
-          <div key={link + idx} className="flex items-center gap-3 px-3 py-2 bg-[#141414] border border-[#2e2e2e] rounded-md">
+          <div key={link + idx} className="flex items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-2 min-w-0 bg-[#141414] border border-[#2e2e2e] rounded-md">
             <NetworkBadge network={net} />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-medium text-zinc-300">{net ? net.name : 'Enlace'}</div>
-              <a href={link} target="_blank" rel="noreferrer" className="text-sm text-zinc-400 hover:text-zinc-200 truncate block">{link}</a>
+              <a href={link} target="_blank" rel="noreferrer" className="text-[13px] sm:text-sm text-zinc-400 hover:text-zinc-200 truncate block">{link}</a>
             </div>
             <button type="button" onClick={() => remove(idx)} title="Quitar"
-              className="p-1.5 rounded-md text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition-colors">
+              className="shrink-0 p-2 sm:p-1.5 rounded-md text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition-colors">
               <X size={16} />
             </button>
           </div>
         );
       })}
 
-      <div className="flex items-center gap-2">
-        <div className="flex-1 flex items-center gap-2 px-2 py-1.5 bg-[#141414] border border-[#2e2e2e] rounded-md focus-within:border-zinc-500">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        <div className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 bg-[#141414] border border-[#2e2e2e] rounded-md focus-within:border-zinc-500">
           <NetworkBadge network={draftNetwork} size={24} />
           <input
             type="url"
             value={draft}
             onChange={e => { setDraft(e.target.value); setError(''); }}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
-            placeholder="Pega el enlace de una red: https://instagram.com/tuempresa"
-            className="flex-1 bg-transparent text-sm text-zinc-200 outline-none"
+            placeholder="https://instagram.com/tuempresa"
+            aria-label="Enlace de una red social"
+            className="flex-1 min-w-0 w-full bg-transparent text-base sm:text-sm text-zinc-200 outline-none"
           />
         </div>
         <button type="button" onClick={add} disabled={!draft.trim()} title="Agregar red"
-          className="flex items-center gap-1 px-3 py-2 rounded-md text-sm bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 disabled:opacity-40 transition-colors">
+          className="shrink-0 flex items-center justify-center gap-1 px-3 py-2.5 sm:py-2 rounded-md text-sm bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 disabled:opacity-40 transition-colors">
           <Plus size={16} /> Agregar
         </button>
       </div>
