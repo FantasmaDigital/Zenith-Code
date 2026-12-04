@@ -9,3 +9,7 @@ python-dotenv==1.2.4
 pydantic==2.14.1
 beautifulsoup4==4.15.0
 psycopg2-binary==2.9.13
+# Dependencias indirectas que ya rompieron CI al actualizarse solas (opentelemetry 1.46 rompe la telemetría de FastAPI)
+opentelemetry-api==1.45.1
+anyio==4.15.1
+httpx2==2.16.0
