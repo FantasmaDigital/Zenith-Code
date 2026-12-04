@@ -752,7 +752,8 @@ function Glow({ className = '', speed = 0.35, strength = 0.09 }) {
 }
 
 // Sección estilo Apple: texto centrado y una captura grande que crece, se endereza y se desplaza con el scroll
-function FeatureShowcase({ eyebrow, title, text, src, alt, onDemo }) {
+function FeatureShowcase({ eyebrow, title, text, src, alt, story, onDemo }) {
+  const Story = STORIES[story];
   const textRef = useRef(null);
   const imgRef = useRef(null);
   const pt = ease(useScrollProgress(textRef));
@@ -769,7 +770,8 @@ function FeatureShowcase({ eyebrow, title, text, src, alt, onDemo }) {
             Verlo en una demo <ArrowRight size={16} />
           </button>
         </div>
-        <div ref={imgRef} className={`relative mt-16 sm:mt-20 [perspective:2200px] -mx-6 sm:mx-0`}>
+        {Story && <Story />}
+        <div ref={imgRef} className={`relative mt-16 sm:mt-20 [perspective:2200px] ${Story ? 'hidden md:block' : ''}`}>
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-[10%] -top-10 h-2/3 blur-3xl"
             style={{ background: 'radial-gradient(ellipse at center, rgba(255,255,255,0.04), transparent 70%)', opacity: pi, transform: `translateY(${(1 - pi) * -80}px)` }} />
           <div className="relative origin-bottom will-change-transform"
@@ -797,21 +799,160 @@ function DemoVideo({ className = '', crop = false }) {
   );
 }
 
+// ── Historias animadas solo para celular: HTML nítido en vez de capturas del panel de escritorio ──
+function useStorySteps(total, interval = 850) {
+  const ref = useRef(null);
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setStep(total); return undefined; }
+    const el = ref.current;
+    let timer = 0;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting || timer) return;
+      io.disconnect();
+      timer = setInterval(() => setStep((s) => { if (s + 1 >= total) clearInterval(timer); return Math.min(total, s + 1); }), interval);
+    }, { threshold: 0.45 });
+    if (el) io.observe(el);
+    return () => { io.disconnect(); clearInterval(timer); };
+  }, [total, interval]);
+  return [ref, step];
+}
+
+const shownCls = (on) => `transition-all duration-500 ease-out ${on ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'}`;
+
+function StoryShell({ title, subtitle, badge, children, refEl }) {
+  return (
+    <div ref={refEl} className="md:hidden mt-12 -mx-2 rounded-3xl border border-white/[0.1] bg-[#0f1011] shadow-[0_40px_100px_-20px_rgba(0,0,0,0.9)] overflow-hidden text-left">
+      <div className="flex items-center gap-3 px-5 py-4 border-b border-white/[0.07]">
+        <div className="w-10 h-10 rounded-full bg-white/[0.08] grid place-items-center text-[15px] font-medium text-zinc-200">{title[0]}</div>
+        <div className="flex-1 min-w-0">
+          <p className="text-[16px] font-medium text-white truncate">{title}</p>
+          <p className="text-[13px] text-zinc-500">{subtitle}</p>
+        </div>
+        {badge}
+      </div>
+      <div className="px-4 py-5 space-y-3 min-h-[300px]">{children}</div>
+    </div>
+  );
+}
+
+function Bubble({ me, on, children, meta }) {
+  return (
+    <div className={`flex ${me ? 'justify-end' : 'justify-start'} ${shownCls(on)}`}>
+      <div className={`max-w-[82%] rounded-2xl px-4 py-2.5 text-[15.5px] leading-snug ${me ? 'bg-[#FAB61E]/[0.14] text-[#ffe3a3] rounded-br-md' : 'bg-white/[0.07] text-zinc-100 rounded-bl-md'}`}>
+        {me && <p className="text-[11px] uppercase tracking-wider text-[#FAB61E]/80 mb-0.5">IA · Zenith</p>}
+        {children}
+        {meta && <p className="text-[11px] text-zinc-500 mt-1 text-right">{meta}</p>}
+      </div>
+    </div>
+  );
+}
+
+function Typing({ on }) {
+  if (!on) return null;
+  return (
+    <div className="flex justify-end"><div className="rounded-2xl rounded-br-md bg-[#FAB61E]/[0.1] px-4 py-3 flex gap-1">
+      {[0, 1, 2].map((i) => <span key={i} className="w-1.5 h-1.5 rounded-full bg-[#FAB61E]/70 animate-bounce" style={{ animationDelay: `${i * 120}ms` }} />)}
+    </div></div>
+  );
+}
+
+function ResultChip({ on, children }) {
+  return (
+    <div className={`flex justify-center pt-2 ${shownCls(on)}`}>
+      <span className="inline-flex items-center gap-2 rounded-full bg-emerald-500/[0.12] border border-emerald-400/25 text-emerald-300 text-[14px] px-4 py-2">
+        <Check size={15} /> {children}
+      </span>
+    </div>
+  );
+}
+
+function HeroChatStory() {
+  const [ref, s] = useStorySteps(7);
+  return (
+    <StoryShell refEl={ref} title="María López" subtitle="WhatsApp · ahora"
+      badge={<span className={`text-[12px] rounded-full px-2.5 py-1 bg-white/[0.06] text-zinc-300 ${shownCls(s >= 2)}`}>IA respondió en 3 s</span>}>
+      <Bubble on={s >= 1} meta="4:12 p. m.">Hola, ¿tienen cita para mañana en la tarde?</Bubble>
+      <Typing on={s === 2} />
+      <Bubble me on={s >= 3}>¡Hola María! Tengo libre a las 2:00 y a las 4:30 p. m. ¿Cuál te queda mejor?</Bubble>
+      <Bubble on={s >= 4}>A las 4:30 porfa 🙏</Bubble>
+      <Typing on={s === 5} />
+      <Bubble me on={s >= 6}>Listo, quedaste agendada mañana a las 4:30 p. m. ✅</Bubble>
+      <ResultChip on={s >= 7}>Cita agendada · mañana 4:30 p. m.</ResultChip>
+    </StoryShell>
+  );
+}
+
+function CitasStory() {
+  const [ref, s] = useStorySteps(4);
+  const rows = [['María López', 'Corte y peinado', 'Mañana 4:30 p. m.'], ['Ana Martínez', 'Uñas acrílicas', 'Sábado 10:00 a. m.'], ['Lucía Flores', 'Tinte completo', 'Viernes 2:00 p. m.']];
+  return (
+    <StoryShell refEl={ref} title="Citas agendadas" subtitle="Estudio Bella · esta semana"
+      badge={<span className="text-[13px] text-[#FAB61E] tabular-nums">{Math.min(s, 3)} nuevas</span>}>
+      {rows.map(([n, what, when], i) => (
+        <div key={n} className={`flex items-center gap-3 rounded-2xl bg-white/[0.05] px-4 py-3.5 ${shownCls(s > i)}`}>
+          <div className="w-9 h-9 rounded-full bg-white/[0.08] grid place-items-center text-[14px] text-zinc-200">{n[0]}</div>
+          <div className="flex-1 min-w-0"><p className="text-[15.5px] text-white">{n}</p><p className="text-[13.5px] text-zinc-400">{what}</p></div>
+          <span className="text-[13px] text-emerald-300 text-right">{when}</span>
+        </div>
+      ))}
+      <ResultChip on={s >= 4}>Agendadas por la IA, sin llamadas</ResultChip>
+    </StoryShell>
+  );
+}
+
+function PedidosStory() {
+  const [ref, s] = useStorySteps(5, 900);
+  const status = s >= 4 ? ['Listo', 'text-emerald-300 bg-emerald-500/[0.12]'] : s >= 3 ? ['En cocina', 'text-[#FAB61E] bg-[#FAB61E]/[0.12]'] : ['Nuevo', 'text-sky-300 bg-sky-500/[0.12]'];
+  return (
+    <StoryShell refEl={ref} title="Sofía Ramírez" subtitle="Pedido #1042 · para llevar"
+      badge={<span className={`text-[13px] rounded-full px-3 py-1 transition-colors duration-500 ${status[1]}`}>{status[0]}</span>}>
+      <Bubble on={s >= 1}>Quiero 4 pupusas revueltas y 2 horchatas para llevar</Bubble>
+      <div className={`rounded-2xl bg-white/[0.05] px-4 py-3.5 space-y-1.5 text-[15px] ${shownCls(s >= 2)}`}>
+        <div className="flex justify-between text-zinc-200"><span>4 × Pupusa revuelta</span><span className="tabular-nums">$4.00</span></div>
+        <div className="flex justify-between text-zinc-200"><span>2 × Horchata</span><span className="tabular-nums">$2.50</span></div>
+        <div className="flex justify-between border-t border-white/[0.08] pt-2 text-white font-medium"><span>Total</span><span className="tabular-nums">$6.50</span></div>
+      </div>
+      <Bubble me on={s >= 3}>¡Con gusto Sofía! Tu pedido ya está en cocina 🫓</Bubble>
+      <ResultChip on={s >= 5}>Pasó solo al tablero de cocina</ResultChip>
+    </StoryShell>
+  );
+}
+
+function ClientesStory() {
+  const [ref, s] = useStorySteps(5);
+  const facts = ['Prefiere citas por la tarde', 'Siempre pide corte y peinado con Karla', 'Cliente desde hace 4 meses'];
+  return (
+    <StoryShell refEl={ref} title="María López" subtitle="+503 7012 3456 · 12 visitas"
+      badge={<span className="text-[12px] rounded-full px-2.5 py-1 bg-[#FAB61E]/[0.12] text-[#FAB61E]">Frecuente</span>}>
+      <p className={`text-[13px] uppercase tracking-wider text-zinc-500 ${shownCls(s >= 1)}`}>Lo que la IA recuerda</p>
+      {facts.map((f, i) => (
+        <div key={f} className={`flex items-start gap-3 rounded-2xl bg-white/[0.05] px-4 py-3 text-[15.5px] text-zinc-100 ${shownCls(s >= i + 2)}`}>
+          <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-[#FAB61E] shrink-0" />{f}
+        </div>
+      ))}
+      <ResultChip on={s >= 5}>La próxima vez la atiende como a una conocida</ResultChip>
+    </StoryShell>
+  );
+}
+
+const STORIES = { citas: CitasStory, pedidos: PedidosStory, clientes: ClientesStory };
+
 const FEATURE_ROWS = [
   {
     eyebrow: 'Citas y reservas', title: 'Tu agenda se llena sola',
     text: 'El asistente ofrece horarios, confirma la cita y la deja registrada en tu CRM con la fecha. Tú solo ves las reuniones agendadas.',
-    src: '/screens/crm-zoom.png', alt: 'CRM de Zenith con citas agendadas',
+    story: 'citas', src: '/screens/crm-zoom.png', alt: 'CRM de Zenith con citas agendadas',
   },
   {
     eyebrow: 'Pedidos', title: 'Pedidos tomados sin errores',
     text: 'Arma el pedido con tu menú o catálogo, confirma el total y lo pasa al tablero de cocina con todos los datos.',
-    src: '/screens/pedidos-zoom.png', alt: 'Tablero de pedidos de Zenith',
+    story: 'pedidos', src: '/screens/pedidos-zoom.png', alt: 'Tablero de pedidos de Zenith',
   },
   {
     eyebrow: 'Clientes', title: 'Cada cliente con su ficha',
     text: 'Zenith guarda la conversación completa y lo que la IA aprende de cada persona, para atenderla mejor la próxima vez.',
-    src: '/screens/clientes-zoom.png', alt: 'Lista de clientes de Zenith',
+    story: 'clientes', src: '/screens/clientes-zoom.png', alt: 'Lista de clientes de Zenith',
   },
 ];
 
@@ -1267,11 +1408,8 @@ export default function LandingScreen() {
             </div>
           </Reveal>
 
-          <Reveal delay={320} className="relative mt-14 -mx-6 md:hidden">
-            <p className="px-6 mb-4 text-[14px] text-zinc-400"><span className="text-[#FAB61E]">●</span> En vivo: la IA agenda una cita mientras tú atiendes</p>
-            <div className="border-y border-white/[0.12] bg-[#0f1011] overflow-hidden aspect-[4/5]">
-              <img src="/screens/bandeja.png" alt="Bandeja de Zenith: la IA agenda una cita por WhatsApp" width="2880" height="1800" className="block w-full h-full object-cover object-[30%_45%]" />
-            </div>
+          <Reveal delay={320} className="relative mt-2 md:hidden">
+            <HeroChatStory />
           </Reveal>
         </section>
 
