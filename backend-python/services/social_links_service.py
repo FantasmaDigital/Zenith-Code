@@ -6,11 +6,12 @@ Solo cuando el enlace es de una cuenta oficial la IA responde sobre la publicaci
 declina con amabilidad. Los enlaces de publicación que no traen el usuario en la URL (instagram.com/p/...,
 vm.tiktok.com/..., facebook.com/share/...) se resuelven siguiendo la redirección y leyendo los metadatos públicos.
 """
+import html as _html
 import logging
 import re
 import time
 from typing import Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from config import settings
 
@@ -42,7 +43,10 @@ _URL_RE = re.compile(r"(?:https?://)?(?:[\w-]+\.)*(?:%s)(?:/[^\s<>\"']*)?" % "|"
     re.escape(d) for d in sorted(_PLATFORMS, key=len, reverse=True)), re.IGNORECASE)
 
 _RESOLVE_TIMEOUT = 4.0
-_resolve_cache: Dict[str, Tuple[float, str]] = {}
+_resolve_cache: Dict[str, Tuple[float, Dict[str, str]]] = {}
+_image_cache: Dict[str, Tuple[float, Optional[Tuple[bytes, str]]]] = {}
+_MAX_IMAGE_BYTES = 3_000_000
+_TOTAL_BUDGET = 6.0  # segundos máximos analizando enlaces antes de responder
 _CACHE_TTL = 6 * 3600
 
 
@@ -99,27 +103,110 @@ def official_accounts() -> List[Tuple[str, str]]:
     return accounts
 
 
-def _resolve(url: str) -> str:
-    """Sigue redirecciones y devuelve URL final + metadatos públicos (texto en minúsculas). Mejor esfuerzo."""
+def _meta(html: str, *names: str) -> str:
+    """Contenido de la primera etiqueta <meta property|name="..."> encontrada (og:title, twitter:image...)."""
+    for name in names:
+        for tag in re.findall(r"<meta\b[^>]*>", html, re.I):
+            if re.search(r'(?:property|name)\s*=\s*["\']%s["\']' % re.escape(name), tag, re.I):
+                m = re.search(r'content\s*=\s*("([^"]*)"|\'([^\']*)\')', tag, re.I | re.S)
+                if m:
+                    value = _html.unescape(m.group(2) if m.group(2) is not None else m.group(3)).strip()
+                    if value:
+                        return value
+    return ""
+
+
+def _is_login_wall(url: str) -> bool:
+    path = urlparse(url or "").path.lower()
+    return path.startswith(("/login", "/accounts/login", "/checkpoint")) or "/login.php" in path
+
+
+def _fetch(url: str) -> Dict[str, str]:
+    """Sigue redirecciones (share/p, vm.tiktok...) y lee los metadatos públicos Open Graph. Mejor esfuerzo."""
+    import requests
+    resp = requests.get(url, timeout=_RESOLVE_TIMEOUT, allow_redirects=True, stream=True, headers={
+        "User-Agent": "Mozilla/5.0 (compatible; facebookexternalhit/1.1)",
+        "Accept-Language": "es,en;q=0.8",
+    })
+    try:
+        chunk = next(resp.iter_content(400_000), b"") if resp.ok else b""
+        final_url = resp.url or url
+    finally:
+        resp.close()
+    html = chunk.decode("utf-8", errors="ignore")
+    metas = re.findall(r'<(?:meta[^>]+(?:og:|twitter:|al:)[^>]+|link[^>]+canonical[^>]+)>', html, re.I)
+    canonical = _meta(html, "og:url")
+    if _is_login_wall(final_url):
+        # La red pide iniciar sesión: no hay contenido real. Se conserva la URL de destino ('next') para
+        # reconocer la cuenta, pero sin título ni texto (serían los del formulario de login).
+        nxt = parse_qs(urlparse(final_url).query).get("next", [""])[0]
+        return {"final_url": nxt or final_url, "canonical": "", "title": "", "description": "", "image": "",
+                "raw": unquote(nxt).lower(), "login_wall": "1"}
+    return {
+        "final_url": final_url,
+        "canonical": canonical,
+        "title": _meta(html, "og:title", "twitter:title")[:300],
+        "description": _meta(html, "og:description", "twitter:description", "description")[:1500],
+        "image": _meta(html, "og:image", "og:image:secure_url", "twitter:image"),
+        "raw": (final_url + " " + canonical + " " + " ".join(metas)).lower(),
+    }
+
+
+def preview(url: str) -> Dict[str, str]:
+    """Datos públicos de la publicación ({} si no se pudo leer). Con caché: cada enlace se pide una sola vez."""
     cached = _resolve_cache.get(url)
     if cached and time.time() - cached[0] < _CACHE_TTL:
         return cached[1]
-    text = ""
+    data: Dict[str, str] = {}
     try:
-        import requests
-        resp = requests.get(url, timeout=_RESOLVE_TIMEOUT, allow_redirects=True, stream=True, headers={
-            "User-Agent": "Mozilla/5.0 (compatible; facebookexternalhit/1.1)",
-            "Accept-Language": "es,en;q=0.8",
-        })
-        chunk = next(resp.iter_content(200_000), b"") if resp.ok else b""
-        resp.close()
-        html = chunk.decode("utf-8", errors="ignore")
-        metas = re.findall(r'<(?:meta[^>]+(?:og:|twitter:|al:)[^>]+|link[^>]+canonical[^>]+)>', html, re.I)
-        text = (resp.url + " " + " ".join(metas)).lower()
+        data = _fetch(url)
     except Exception as e:
         logger.debug(f"No se pudo resolver {url}: {e}")
-    _resolve_cache[url] = (time.time(), text)
-    return text
+    _resolve_cache[url] = (time.time(), data)
+    if len(_resolve_cache) > 500:
+        for key in sorted(_resolve_cache, key=lambda k: _resolve_cache[k][0])[:100]:
+            _resolve_cache.pop(key, None)
+    return data
+
+
+def _resolve(url: str) -> str:
+    """URL final + metadatos públicos en minúsculas (para reconocer la cuenta). Vacío si no se pudo leer."""
+    return preview(url).get("raw", "")
+
+
+def post_image(url: str) -> Optional[Tuple[bytes, str]]:
+    """Imagen (og:image) de la publicación como (bytes, mime). Con caché, tiempo límite y tamaño máximo."""
+    image_url = preview(url).get("image")
+    if not image_url or not image_url.lower().startswith("http"):
+        return None
+    cached = _image_cache.get(image_url)
+    if cached and time.time() - cached[0] < _CACHE_TTL:
+        return cached[1]
+    result = None
+    try:
+        import requests
+        resp = requests.get(image_url, timeout=_RESOLVE_TIMEOUT, stream=True,
+                            headers={"User-Agent": "Mozilla/5.0 (compatible; facebookexternalhit/1.1)"})
+        try:
+            mime = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if resp.ok and mime.startswith("image/"):
+                data = b""
+                for part in resp.iter_content(64_000):
+                    data += part
+                    if len(data) > _MAX_IMAGE_BYTES:
+                        data = b""
+                        break
+                if data:
+                    result = (data, mime)
+        finally:
+            resp.close()
+    except Exception as e:
+        logger.debug(f"No se pudo descargar la imagen de {url}: {e}")
+    _image_cache[image_url] = (time.time(), result)
+    if len(_image_cache) > 100:
+        for key in sorted(_image_cache, key=lambda k: _image_cache[k][0])[:30]:
+            _image_cache.pop(key, None)
+    return result
 
 
 def classify(url: str, accounts: List[Tuple[str, str]]) -> str:
@@ -142,33 +229,85 @@ def classify(url: str, accounts: List[Tuple[str, str]]) -> str:
     return "unknown"
 
 
+def _clip(text: str, limit: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
+def analyze_message(user_message: str) -> List[Dict[str, str]]:
+    """[{url, platform, verdict, title, description, image}] de los enlaces de redes del mensaje (máx. 3).
+    Los enlaces se leen en paralelo con un tiempo total límite: lo que no llegue a tiempo queda 'unknown'."""
+    urls = list(dict.fromkeys(extract_social_urls(user_message)))[:3]
+    if not urls:
+        return []
+    accounts = official_accounts()
+
+    def work(url: str) -> Dict[str, str]:
+        verdict = classify(url, accounts) if accounts else "unconfigured"
+        data = preview(url) if verdict != "other" or not _handle_from_url(url) else {}
+        return {"url": url, "platform": _platform_of(urlparse(url).netloc) or "", "verdict": verdict,
+                "title": data.get("title", ""), "description": data.get("description", ""),
+                "image": data.get("image", "")}
+
+    from concurrent.futures import ThreadPoolExecutor, wait
+    pool = ThreadPoolExecutor(max_workers=len(urls))
+    futures = [pool.submit(work, u) for u in urls]
+    wait(futures, timeout=_TOTAL_BUDGET)
+    pool.shutdown(wait=False)  # lo que siga descargando termina en segundo plano y queda en caché
+    results = []
+    for url, fut in zip(urls, futures):
+        if fut.done() and not fut.exception():
+            results.append(fut.result())
+        else:
+            results.append({"url": url, "platform": _platform_of(urlparse(url).netloc) or "",
+                            "verdict": "unknown", "title": "", "description": "", "image": ""})
+    return results
+
+
+def official_post_image(user_message: str) -> Optional[Tuple[bytes, str]]:
+    """Imagen de la primera publicación OFICIAL del mensaje (ya leída y en caché), para pasarla al modelo."""
+    for item in analyze_message(user_message):
+        if item["verdict"] == "official" and item.get("image"):
+            img = post_image(item["url"])
+            if img:
+                return img
+    return None
+
+
 def social_context_note(user_message: str) -> str:
     """Nota para la IA cuando el cliente comparte una publicación de redes. Vacío si no hay enlaces."""
-    urls = extract_social_urls(user_message)
-    if not urls:
+    items = analyze_message(user_message)
+    if not items:
         return ""
-    accounts = official_accounts()
     company = (getattr(settings, "COMPANY_NAME", None) or "la empresa").strip()
+    ask = ("Si con esto no queda claro, pídele con amabilidad el nombre del producto o una captura de la "
+           "publicación. No inventes productos, precios ni detalles que no estén aquí o en la información del negocio.")
     notes = []
-    for url in urls[:3]:
-        platform = _PLATFORM_LABEL.get(_platform_of(urlparse(url).netloc) or "", "redes sociales")
-        verdict = classify(url, accounts) if accounts else "unconfigured"
-        if verdict == "official":
+    for item in items:
+        platform = _PLATFORM_LABEL.get(item["platform"], "redes sociales")
+        content = ""
+        if item["title"] or item["description"]:
+            content = (f' Contenido de la publicación: título "{_clip(item["title"], 200)}"; '
+                       f'texto "{_clip(item["description"], 900)}".')
+        if item["verdict"] == "official":
+            if content:
+                notes.append(
+                    f"El cliente compartió una publicación de {platform} de las cuentas OFICIALES de {company}.{content}"
+                    + (" La imagen de la publicación va adjunta." if item.get("image") else "")
+                    + " Identifica el producto, promoción o servicio del que trata, crúzalo con el catálogo y la "
+                    "información del negocio (precio, disponibilidad, detalles) y atiéndelo como vendedor, "
+                    "sin decir que leíste un enlace. " + ask)
+            else:
+                notes.append(
+                    f"El cliente compartió una publicación de {platform} de las cuentas OFICIALES de {company}, "
+                    "pero no se pudo leer su contenido. " + ask)
+        elif item["verdict"] == "other":
             notes.append(
-                f"El cliente compartió una publicación de {platform} de las cuentas OFICIALES de {company}. "
-                "Atiéndelo con gusto: no puedes ver la publicación, así que si no queda claro qué producto, "
-                "promoción o servicio le interesa, pregúntaselo y respóndele con los datos del negocio."
-            )
-        elif verdict == "other":
-            notes.append(
-                f"El cliente compartió un enlace de {platform} que NO pertenece a las cuentas oficiales de {company}. "
-                "No comentes ni opines sobre ese contenido; dile con amabilidad que solo puedes ayudarle con "
-                f"publicaciones y productos de {company} y pregúntale en qué le puedes ayudar."
-            )
+                f"El cliente compartió un enlace de {platform} que NO pertenece a las cuentas oficiales de {company}."
+                f"{content} Tómalo solo como referencia externa: no lo presentes como producto, precio ni promoción "
+                f"de {company}. Pregúntale qué busca y ofrécele lo que {company} sí tiene. " + ask)
         else:
             notes.append(
-                f"El cliente compartió un enlace de {platform} que no se pudo verificar como de {company}. "
-                "No asumas su contenido ni opines sobre él; pregúntale qué producto o servicio de "
-                f"{company} vio en esa publicación para ayudarle."
-            )
+                f"El cliente compartió un enlace de {platform} que no se pudo verificar como de {company}.{content} "
+                "Tómalo solo como referencia; no asumas que es un producto de la empresa. " + ask)
     return "[ENLACE DE REDES, no lo menciones: " + " ".join(notes) + "]"
