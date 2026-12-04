@@ -348,6 +348,92 @@ class BillingActivate(BaseModel):
     company: str = Field(..., min_length=2, max_length=160)
     slug: str = Field(..., min_length=2, max_length=40)
     email: str = Field(..., min_length=5, max_length=160)
+    accepted_terms: bool = True
+
+class BillingTrial(BaseModel):
+    company: str = Field(..., min_length=2, max_length=160)
+    slug: str = Field(..., min_length=2, max_length=40)
+    email: str = Field(..., min_length=5, max_length=160)
+    plan: str = Field("negocio", max_length=20)
+    cycle: str = Field("monthly", max_length=10)
+    accepted_terms: bool = False
+
+class DemoRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    company: str = Field(..., min_length=2, max_length=160)
+    email: str = Field(..., min_length=5, max_length=160)
+    phone: str = Field(..., min_length=8, max_length=30)
+    plan: str = Field("", max_length=20)
+    message: str = Field("", max_length=1000)
+
+@app.post("/api/public/demo-request")
+def demo_request(req: DemoRequest):
+    """Solicitud pública de demo. No crea nada: el equipo revisa y da de alta manualmente."""
+    try:
+        billing_service.request_demo(req.name, req.company, req.email, req.phone, req.plan, req.message)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True}
+
+@app.get("/api/billing/demo-requests", dependencies=[Depends(require_superadmin)])
+def demo_requests_list():
+    return {"items": billing_service.list_demo_requests()}
+
+class DemoActivate(BaseModel):
+    slug: str = Field("", max_length=40)
+    plan: str = Field("", max_length=20)
+    company: str = Field("", max_length=160)
+    email: str = Field("", max_length=160)
+    days: int = Field(7, ge=1, le=90)
+
+class TrialDays(BaseModel):
+    days: int = Field(..., ge=0, le=90)
+
+@app.get("/api/billing/trials", dependencies=[Depends(require_superadmin)])
+def trials_list():
+    return {"items": billing_service.list_trials()}
+
+@app.post("/api/billing/trials/{tenant}/days", dependencies=[Depends(require_superadmin)])
+def trial_set_days(tenant: str, req: TrialDays):
+    """Ajusta la prueba a N días desde hoy (0 = terminarla ya). Pausa o reactiva la empresa según corresponda."""
+    try:
+        return billing_service.set_trial_end(tenant, req.days)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/billing/demo-requests/{request_id}/activate", dependencies=[Depends(require_superadmin)])
+def demo_request_activate(request_id: str, req: DemoActivate):
+    """Crea la empresa con los datos de la solicitud y arranca su prueba (7 días por defecto)."""
+    try:
+        return billing_service.activate_demo_request(request_id, req.slug, req.plan, req.company, req.email, req.days)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/billing/demo-requests/{request_id}/discard", dependencies=[Depends(require_superadmin)])
+def demo_request_discard(request_id: str):
+    try:
+        billing_service.discard_demo_request(request_id)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"ok": True}
+
+@app.post("/api/billing/trial", dependencies=[Depends(require_superadmin)])
+def billing_trial(req: BillingTrial):
+    """Alta manual (superadmin) de una empresa con prueba gratis de 7 días; envía al dueño el enlace de contraseña."""
+    try:
+        return billing_service.start_trial(req.company, req.slug, req.email, req.plan, req.cycle, True)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/public/billing/trial-status")
+def billing_trial_status(slug: str = Query("", max_length=40)):
+    """La página de ventas lo usa para suscribir una empresa que está (o estuvo) en prueba."""
+    try:
+        return billing_service.trial_status(slug)
+    except Exception:
+        return {"trial": False}
 
 @app.get("/api/public/billing/config")
 def billing_config():
@@ -368,7 +454,7 @@ def billing_slug_available(slug: str = Query("", max_length=40)):
 @app.post("/api/public/billing/activate")
 def billing_activate(req: BillingActivate):
     try:
-        return billing_service.activate(req.subscription_id, req.company, req.slug, req.email)
+        return billing_service.activate(req.subscription_id, req.company, req.slug, req.email, req.accepted_terms)
     except (ValueError, PayPalError) as e:
         logger.warning(f"Alta con PayPal rechazada: {e}")
         raise HTTPException(status_code=400, detail=str(e))
@@ -403,8 +489,8 @@ def billing_me(authorization: Optional[str] = Header(default=None)):
 @router.post("/api/billing/cancel")
 def billing_cancel(authorization: Optional[str] = Header(default=None)):
     claims = current_claims(authorization)
-    if not claims or claims.get("uid") is not None:
-        raise HTTPException(status_code=403, detail="Solo el propietario puede cancelar la suscripción.")
+    if not claims or claims.get("urole") not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Solo un administrador puede cancelar la suscripción.")
     try:
         sub = billing_service.cancel(str(claims["tenant"]))
     except (ValueError, PayPalError) as e:
@@ -713,6 +799,7 @@ def read_root():
         "effective_support_phone": effective_phone,
         "handoff_inactivity_hours": settings.HANDOFF_INACTIVITY_HOURS,
         "website_url": settings.WEBSITE_URL,
+        "social_links": settings.SOCIAL_LINKS,
         "active_provider": ai_service.provider,
         "active_model": ai_service.active_model,
         "knowledge_engine": {
@@ -871,6 +958,7 @@ def get_app_settings():
         "detected_whatsapp_phone": (whatsapp_service.get_status().get("phone_number") or ""),
         "handoff_inactivity_hours": settings.HANDOFF_INACTIVITY_HOURS,
         "website_url": settings.WEBSITE_URL,
+        "social_links": settings.SOCIAL_LINKS,
         "whatsapp_channel": whatsapp_service.channel,
         "meta_access_token": mask_secret(settings.META_ACCESS_TOKEN),
         "meta_phone_number_id": settings.META_PHONE_NUMBER_ID,
@@ -905,6 +993,7 @@ def update_app_settings(req: UpdateSettingsRequest):
     if req.transfer_message is not None: updates["TRANSFER_MESSAGE"] = req.transfer_message
     if req.support_phone is not None: updates["SUPPORT_PHONE"] = req.support_phone
     if req.website_url is not None: updates["WEBSITE_URL"] = req.website_url
+    if req.social_links is not None: updates["SOCIAL_LINKS"] = req.social_links
     if req.handoff_inactivity_hours is not None: updates["HANDOFF_INACTIVITY_HOURS"] = req.handoff_inactivity_hours
     if req.whatsapp_channel is not None: updates["WHATSAPP_CHANNEL"] = req.whatsapp_channel
     if req.meta_access_token is not None and not is_masked(req.meta_access_token): updates["META_ACCESS_TOKEN"] = req.meta_access_token

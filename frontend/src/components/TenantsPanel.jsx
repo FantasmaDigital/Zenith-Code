@@ -23,7 +23,7 @@ import {
   Trash2
 } from 'lucide-react';
 
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
+const SLUG_RE =/^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
 
 // Estados del canal de WhatsApp que devuelve /api/tenants/whatsapp
 const WA_TONES = {
@@ -422,6 +422,7 @@ export default function TenantsPanel({
           </button>
         </div>
       </div>
+
 
       {/* Alerta de Error */}
       {error && (

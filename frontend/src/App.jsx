@@ -99,6 +99,9 @@ import InboxPanel from './components/InboxPanel';
 import UsersPanel from './components/UsersPanel';
 import LoyaltyPanel, { PublicLoyaltyCard, PublicStampFlow, getPublicCardParams } from './components/LoyaltyPanel';
 import LandingScreen from './components/LandingScreen';
+import SubscriptionCard from './components/SubscriptionCard';
+import DemoRequests from './components/DemoRequests';
+import SocialLinksEditor from './components/SocialLinksEditor';
 import { CookieNotice, LegalLinks, LegalPage, getLegalPage } from './components/LegalPages';
 import { ForgotPasswordForm, ResetPasswordForm, getResetToken } from './components/PasswordRecovery';
 
@@ -180,7 +183,7 @@ const ROOT_TABS = new Set([
   'brand-settings', 'settings', 'brand',
   'human-handoff', 'paused-users', 'handoff', 'handoffs',
   'modules', 'ecosystem',
-  'tenants', 'empresas',
+  'tenants', 'empresas', 'demos', 'solicitudes', 'terminos',
   'users', 'usuarios',
   'restaurant', 'pedidos', 'ordenes',
   'inventory', 'inventario', 'stock', 'insumos',
@@ -192,7 +195,7 @@ const ROOT_TABS = new Set([
   'inbox', 'bandeja',
   'services', 'servicios', 'leads', 'proposals', 'propuestas',
   'loyalty', 'fidelidad', 'tarjetas',
-  'auth', 'privacidad', 'cookies'
+  'auth', 'privacidad', 'cookies', 'ingresar'
 ]);
 
 // Empresa de la pantalla de acceso: /auth/:empresa (o /:empresa/... si llegó sin sesión)
@@ -263,7 +266,7 @@ const urlSlugFor = (tenant) => {
 const canonicalizeUrl = () => {
   const path = window.location.pathname;
   const parts = path.split('/').filter(Boolean);
-  if ((parts[0] || '').toLowerCase() === 'tenants' || (parts[0] || '').toLowerCase() === 'empresas') return;
+  if (['tenants', 'empresas', 'demos', 'solicitudes'].includes((parts[0] || '').toLowerCase())) return;
   if ((parts[0] || '').toLowerCase() === 'auth') {
     // Con sesión iniciada, /auth/... lleva directo al panel
     const slug = urlSlugFor(getActingTenant());
@@ -487,6 +490,13 @@ const ROUTES = {
     breadcrumb: 'Usuarios con IA Pausada'
   }
 ,
+    demos: {
+      id: 'demos',
+      path: '/demos',
+      label: 'Solicitudes de demo',
+      category: 'Configuración del sistema',
+      breadcrumb: 'Solicitudes de demo'
+    },
     tenants: {
       id: 'tenants',
       path: '/tenants',
@@ -586,6 +596,7 @@ const getTabFromPath = (pathname) => {
   if (clean === '/human-handoff' || clean === '/paused-users' || clean === '/handoff' || clean === '/handoffs') return 'handoffs';
   if (clean === '/modules' || clean === '/ecosystem') return 'modules';
   if (clean === '/tenants' || clean === '/empresas') return 'tenants';
+  if (clean === '/demos' || clean === '/solicitudes') return 'demos';
   if (clean === '/users' || clean === '/usuarios') return 'users';
   if (clean === '/restaurant' || clean === '/pedidos' || clean === '/ordenes') return 'restaurant';
   if (clean === '/inventory' || clean === '/inventario' || clean === '/stock' || clean === '/insumos') return 'inventory';
@@ -675,6 +686,7 @@ const buildPath = (tab, subTab, targetTenant) => {
     rel = sub ? `${base}/${sub.slugs[subTab] || sub.slugs[sub.default]}` : base;
   }
   if (tab === 'tenants') return '/tenants';
+  if (tab === 'demos') return '/demos';
   const tenant = urlSlugFor(targetTenant !== undefined ? targetTenant : getActingTenant());
   return tenant ? `/${tenant}${rel}` : rel;
 };
@@ -989,6 +1001,7 @@ function Dashboard({ onLogout }) {
       detected_whatsapp_phone: '',
       handoff_inactivity_hours: 6.0,
       website_url: '',
+      social_links: '',
       ai_provider: '',
       gemini_api_key: '',
       gemini_model: '',
@@ -1396,6 +1409,7 @@ function Dashboard({ onLogout }) {
         detected_whatsapp_phone: data.detected_whatsapp_phone || '',
         handoff_inactivity_hours: data.handoff_inactivity_hours ?? 6.0,
         website_url: data.website_url || '',
+        social_links: data.social_links || '',
         ai_provider: data.ai_provider || '',
         gemini_api_key: data.gemini_api_key || '',
         gemini_model: data.gemini_model || '',
@@ -2060,6 +2074,15 @@ function Dashboard({ onLogout }) {
                     label="Empresas"
                     active={activeTab === 'tenants'}
                     onClick={() => navigateTo('tenants')}
+                    themeColor={themeColor}
+                  />
+                )}
+                {isSuperadmin() && (
+                  <NavItem
+                    icon={Inbox}
+                    label="Solicitudes de demo"
+                    active={activeTab === 'demos'}
+                    onClick={() => navigateTo('demos')}
                     themeColor={themeColor}
                   />
                 )}
@@ -3522,6 +3545,8 @@ function Dashboard({ onLogout }) {
                 </div>
               </div>
 
+              <SubscriptionCard apiBase={API_BASE} apiFetch={apiFetch} tenantSlug={getOwnSlug()} />
+
               {installedModules.includes('restaurant') && (
                 <div
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2 rounded-md border"
@@ -3864,6 +3889,15 @@ function Dashboard({ onLogout }) {
                         className="w-full px-3 py-2 bg-[#141414] border border-[#2e2e2e] rounded-md text-sm text-zinc-200 outline-none focus:border-zinc-500"
                       />
                       <span className="text-[11px] text-zinc-500 mt-1 block">URL oficial referenciada por el bot en cotizaciones y consultas.</span>
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-medium text-zinc-300 mb-2">Redes Sociales Oficiales</label>
+                      <SocialLinksEditor
+                        value={settingsForm.social_links}
+                        onChange={val => setSettingsForm(prev => ({ ...prev, social_links: val }))}
+                      />
+                      <span className="text-[11px] text-zinc-500 mt-1 block">Agrega el enlace de cada perfil; la red se detecta sola. Cuando un cliente comparta una publicación, la IA solo la atiende si es de estas cuentas.</span>
                     </div>
                   </div>
                 </div>
@@ -4458,6 +4492,9 @@ function Dashboard({ onLogout }) {
             {/* ==============================================================
                 TAB: GESTOR DE MÓDULOS (ECOSISTEMA TIPO ODOO)
                 ============================================================== */}
+            {activeTab === 'demos' && isSuperadmin() && (
+              <DemoRequests apiFetch={apiFetch} apiBase={API_BASE} themeColor={themeColor} />
+            )}
             {activeTab === 'tenants' && isSuperadmin() && (
               <TenantsPanel
                 apiFetch={apiFetch}
@@ -4467,7 +4504,7 @@ function Dashboard({ onLogout }) {
                 onOperate={(slug, targetTab) => {
                   const targetSlug = slug === 'default' ? '' : slug;
                   setActingTenant(targetSlug);
-                  const tab = ['library', 'whatsapp'].includes(targetTab) ? targetTab : 'restaurant';
+                  const tab = ['library', 'whatsapp'].includes(targetTab) ? targetTab : 'library';
                   const path = buildPath(tab, null, targetSlug);
                   window.location.assign(path);
                 }}

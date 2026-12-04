@@ -102,7 +102,7 @@ class PasswordResetService:
                 out.append({"tenant": r["tenant"], "user_id": int(r["id"])})
         return out[:5]
 
-    def request(self, email: str, tenant: str = "", welcome: bool = False) -> int:
+    def request(self, email: str, tenant: str = "", welcome: bool = False, trial_days: int = 0) -> int:
         """Envía un enlace por cada cuenta con ese correo. Devuelve cuántos (no se informa al público)."""
         self.ensure()
         email = (email or "").strip().lower()
@@ -125,7 +125,9 @@ class PasswordResetService:
                     f"1. Crea tu contraseña aquí (el enlace vence en {WELCOME_TTL_HOURS} horas):\n{link}\n\n"
                     f"2. Después entra siempre en {panel_base_url()}/auth/{slug} con este correo.\n\n"
                     "3. Conecta tu WhatsApp desde el panel (sección WhatsApp) y carga tu información.\n\n"
-                    f"Tienes {14} días de prueba gratis. Si necesitas ayuda, responde a este correo.\n")
+                    + (f"Tienes {trial_days} días de prueba gratis; al terminar, tu panel se pausa hasta que te "
+                       "suscribas. " if trial_days else "")
+                    + "Si necesitas ayuda, responde a este correo.\n")
             else:
                 send_in_background(
                     email, f"Restablece tu contraseña de {company}",

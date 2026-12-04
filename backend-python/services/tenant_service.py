@@ -25,7 +25,8 @@ logger = logging.getLogger("asistente_operativo.tenants")
 
 DEFAULT_TENANT = "default"
 RESERVED_SLUGS = {"default", "admin", "api", "root", "superadmin", "system", "public",
-                  "auth", "privacidad", "cookies", "tenants", "empresas", "backend", "assets"}
+                  "auth", "privacidad", "cookies", "terminos", "tenants", "empresas", "demos", "solicitudes",
+                  "backend", "assets"}
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$")
 
 _current: contextvars.ContextVar = contextvars.ContextVar("zenith_tenant", default=DEFAULT_TENANT)
@@ -227,7 +228,7 @@ def check_password(password: str, stored: str) -> bool:
 # ----------------------------------------------------------------------
 # Claves de ajustes que NUNCA deben heredarse de la empresa principal: identidad y canal propios.
 PRIVATE_SETTING_KEYS = [
-    "SUPPORT_PHONE", "WEBSITE_URL", "COMPANY_LOGO", "BOT_AVATAR",
+    "SUPPORT_PHONE", "WEBSITE_URL", "SOCIAL_LINKS", "COMPANY_LOGO", "BOT_AVATAR",
     "META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID", "META_WABA_ID", "META_VERIFY_TOKEN", "META_APP_SECRET",
     "WHATSAPP_GATEWAY_URL",
 ]
