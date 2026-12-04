@@ -118,6 +118,15 @@
   background-color: rgba(var(--theme-primary-rgb), 0.22) !important;
 }
 
+/* La landing pública tiene su propio estilo de foco (sobrio, estilo Linear) */
+.zenith-public input:focus,
+.zenith-public textarea:focus,
+.zenith-public select:focus {
+  border-color: rgba(255, 255, 255, 0.3) !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
 /* Focus en Inputs, Selects y Textareas */
 .focus\:border-\[\#3ecf8e\]:focus,
 input:focus,
@@ -143,3 +152,14 @@ input[type="radio"] {
 .shadow-\[\#3ecf8e\]\/20 {
   box-shadow: 0 10px 15px -3px rgba(var(--theme-primary-rgb), 0.25) !important;
 }
+
+/* Cursor propio de la landing (solo con mouse; lo activa ImmersiveLayer) */
+html.zenith-cursor, html.zenith-cursor * { cursor: none !important; }
+html.zenith-cursor input, html.zenith-cursor textarea, html.zenith-cursor select, html.zenith-cursor [contenteditable="true"] { cursor: text !important; }
+html:not(.zenith-cursor) .zenith-cursor-ring, html:not(.zenith-cursor) .zenith-cursor-dot { display: none; }
+.zenith-click-ripple {
+  position: fixed; z-index: 99; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 9999px;
+  border: 1.5px solid rgba(250, 182, 30, 0.8); pointer-events: none;
+  animation: zenith-ripple .6s cubic-bezier(.16, 1, .3, 1) forwards;
+}
+@keyframes zenith-ripple { to { transform: scale(4.5); opacity: 0; } }

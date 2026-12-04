@@ -19,6 +19,7 @@ class UpdateSettingsRequest(BaseModel):
     transfer_message: Optional[str] = Field(None, description="Mensaje de derivación a humano")
     support_phone: Optional[str] = Field(None, description="Teléfono oficial de soporte/ventas")
     website_url: Optional[str] = Field(None, description="Sitio web oficial de la marca")
+    social_links: Optional[str] = Field(None, description="Enlaces de las redes sociales oficiales (uno por línea)", max_length=2000)
     handoff_inactivity_hours: Optional[float] = Field(None, description="Horas de inactividad para reanudar IA tras transferir a humano", ge=0.1, le=168.0)
     whatsapp_channel: Optional[Literal["baileys", "meta"]] = Field(None, description="Canal de WhatsApp activo")
     meta_access_token: Optional[str] = Field(None, description="Token de acceso permanente de Meta (usuario del sistema)")

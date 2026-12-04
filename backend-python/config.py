@@ -93,6 +93,7 @@ class Settings:
         ).strip()
         self.SUPPORT_PHONE: str = os_.getenv("SUPPORT_PHONE", "").strip()
         self.WEBSITE_URL: str = os_.getenv("WEBSITE_URL", "").strip()
+        self.SOCIAL_LINKS: str = os_.getenv("SOCIAL_LINKS", "").strip()
         self.HANDOFF_INACTIVITY_HOURS: float = float(os_.getenv("HANDOFF_INACTIVITY_HOURS", "6.0"))
 
         # Servidor
@@ -182,7 +183,7 @@ class Settings:
                 "AI_PROVIDER", "GEMINI_API_KEY", "GEMINI_MODEL",
                 "OPENAI_API_KEY", "OPENAI_MODEL", "WHATSAPP_GATEWAY_URL",
                 "COMPANY_LOGO", "BOT_AVATAR", "PRIMARY_COLOR",
-                "WELCOME_MESSAGE", "TRANSFER_MESSAGE", "SUPPORT_PHONE", "WEBSITE_URL",
+                "WELCOME_MESSAGE", "TRANSFER_MESSAGE", "SUPPORT_PHONE", "WEBSITE_URL", "SOCIAL_LINKS",
                 "HANDOFF_INACTIVITY_HOURS"
             ] + WHATSAPP_CHANNEL_KEYS
 
@@ -225,7 +226,7 @@ class Settings:
             "AI_PROVIDER", "GEMINI_API_KEY", "GEMINI_MODEL",
             "OPENAI_API_KEY", "OPENAI_MODEL", "WHATSAPP_GATEWAY_URL",
             "COMPANY_LOGO", "BOT_AVATAR", "PRIMARY_COLOR",
-            "WELCOME_MESSAGE", "TRANSFER_MESSAGE", "SUPPORT_PHONE", "WEBSITE_URL",
+            "WELCOME_MESSAGE", "TRANSFER_MESSAGE", "SUPPORT_PHONE", "WEBSITE_URL", "SOCIAL_LINKS",
             "HANDOFF_INACTIVITY_HOURS"
         ] + WHATSAPP_CHANNEL_KEYS
 
