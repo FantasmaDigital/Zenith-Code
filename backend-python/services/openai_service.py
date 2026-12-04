@@ -1,3 +1,4 @@
+import base64
 import logging
 from typing import List, Dict, Optional
 from openai import OpenAI
@@ -37,6 +38,15 @@ class OpenAIService:
                 logger.error(f"Error inicializando cliente de OpenAI: {e}")
         return None
 
+    @staticmethod
+    def _social_post_image(user_message: str):
+        try:
+            from services.social_links_service import official_post_image
+            return official_post_image(user_message) if user_message else None
+        except Exception as e:
+            logger.debug(f"Aviso leyendo imagen de publicación: {e}")
+            return None
+
     def _build_system_prompt(self, agent_key: Optional[str] = None) -> str:
         return build_brand_system_prompt(agent_key)
 
@@ -71,7 +81,16 @@ class OpenAIService:
         recent_history = session.messages[-10:]
         messages.extend(recent_history)
         live = get_live_context(session_id, user_message)  # datos volátiles fuera del system prompt para no romper el caché
-        messages.append({"role": "user", "content": f"{live}\n{user_message}" if live else user_message})
+        user_text = f"{live}\n{user_message}" if live else user_message
+        post_img = self._social_post_image(user_message)
+        if post_img:  # imagen de la publicación oficial que compartió el cliente
+            data_url = "data:%s;base64,%s" % (post_img[1], base64.b64encode(post_img[0]).decode("ascii"))
+            messages.append({"role": "user", "content": [
+                {"type": "text", "text": user_text},
+                {"type": "image_url", "image_url": {"url": data_url}},
+            ]})
+        else:
+            messages.append({"role": "user", "content": user_text})
 
         # Bucle de herramientas; si el área deriva a otra, la nueva responde en este mismo turno (una vez)
         base_messages = messages[1:]

@@ -99,6 +99,15 @@ class GeminiService:
                 logger.error(f"Error al inicializar cliente de Gemini: {e}")
         return None
 
+    @staticmethod
+    def _social_post_image(user_message: str):
+        try:
+            from services.social_links_service import official_post_image
+            return official_post_image(user_message)
+        except Exception as e:
+            logger.debug(f"Aviso leyendo imagen de publicación: {e}")
+            return None
+
     def _build_system_prompt(self, agent_key: Optional[str] = None) -> str:
         return build_brand_system_prompt(agent_key)
 
@@ -165,6 +174,13 @@ class GeminiService:
         live = get_live_context(session_id, user_message)
         if live:
             current_parts = [types.Part.from_text(text=live)] + list(current_parts)
+        if user_message and not image_base64:
+            post_img = self._social_post_image(user_message)
+            if post_img:
+                current_parts = list(current_parts) + [
+                    types.Part.from_bytes(data=post_img[0], mime_type=post_img[1]),
+                    types.Part.from_text(text="[Imagen de la publicación oficial que compartió el cliente.]"),
+                ]
 
         contents.append(
             types.Content(
