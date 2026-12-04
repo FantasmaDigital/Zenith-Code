@@ -26,6 +26,10 @@ async function forwardToPythonBackend(senderNumber, userMessage, media = {}, ten
     audio_mime_type: media.audioMimeType || 'audio/ogg; codecs=opus',
     image_base64: media.imageBase64 || null,
     image_mime_type: media.imageMimeType || 'image/jpeg',
+    video_base64: media.videoBase64 || null,
+    video_mime_type: media.videoMimeType || 'video/mp4',
+    link_title: media.linkTitle || null,
+    link_description: media.linkDescription || null,
     contact_name: media.contactName || null,
     contact_avatar: media.contactAvatar || null
   };

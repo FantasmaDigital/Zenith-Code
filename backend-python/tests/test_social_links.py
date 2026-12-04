@@ -27,6 +27,7 @@ class SocialLinksTests(unittest.TestCase):
     def setUp(self):
         sls._resolve_cache.clear()
         sls._image_cache.clear()
+        sls._preview_hints.clear()
         self.settings = mock.patch.object(sls, "settings", mock.Mock(
             SOCIAL_LINKS="https://facebook.com/perfumeslux\nhttps://instagram.com/perfumeslux",
             COMPANY_NAME="Perfumes Lux"))
@@ -131,6 +132,20 @@ class SocialLinksTests(unittest.TestCase):
         with mock.patch.object(sls, "settings", settings), mock.patch("requests.get", side_effect=self._numeric_page):
             items = sls.analyze_message("https://www.facebook.com/share/p/18wXjS38tE/")
         self.assertEqual(items[0]["verdict"], "other")
+
+    def test_whatsapp_preview_when_facebook_blocks(self):
+        # Facebook pide iniciar sesión, pero WhatsApp ya trae el título y el texto de la publicación
+        login = "https://www.facebook.com/login/?next=https%3A%2F%2Fwww.facebook.com%2Fshare%2Fp%2FBRAND%2F"
+        settings = mock.Mock(SOCIAL_LINKS="", COMPANY_NAME="Fantasma Digital")
+        msg = "https://www.facebook.com/share/p/BRAND/"
+        with mock.patch.object(sls, "settings", settings),                 mock.patch("requests.get", return_value=FakeResp(login, b"")):
+            sls.remember_link_preview(msg, "Fantasma Digital", "Tu logo no deberia ser solo bonito. Creamos identidades de marca")
+            note = sls.social_context_note(msg)
+            summary = sls.history_summary(msg)
+        self.assertIn("OFICIALES", note)
+        self.assertIn("identidades de marca", note)
+        self.assertIn("No retomes", note)
+        self.assertIn("identidades de marca", summary)
 
     def test_no_links(self):
         self.assertEqual(sls.social_context_note("hola, precio del perfume?"), "")

@@ -121,7 +121,9 @@ class GeminiService:
         audio_base64: Optional[str] = None,
         audio_mime_type: Optional[str] = "audio/ogg",
         image_base64: Optional[str] = None,
-        image_mime_type: Optional[str] = "image/jpeg"
+        image_mime_type: Optional[str] = "image/jpeg",
+        video_base64: Optional[str] = None,
+        video_mime_type: Optional[str] = "video/mp4"
     ) -> str:
         """
         Ejecuta la consulta multimodal contra Gemini (texto, notas de voz, imágenes/comprobantes).
@@ -166,15 +168,27 @@ class GeminiService:
             audio_base64=audio_base64,
             audio_mime_type=audio_mime_type,
             image_base64=image_base64,
-            image_mime_type=image_mime_type
+            image_mime_type=image_mime_type,
+            video_base64=video_base64,
+            video_mime_type=video_mime_type
         )
+        if user_message:
+            # El historial guarda de qué trataba la publicación compartida: así las respuestas siguientes
+            # no la pierden de vista (solo quedaría la URL).
+            try:
+                from services.social_links_service import history_summary
+                summary = history_summary(user_message)
+                if summary:
+                    history_entry = f"{history_entry} {summary}"
+            except Exception as e:
+                logger.debug(f"Aviso resumiendo publicación: {e}")
 
         # Datos volátiles (hora, abierto/cerrado, stock) van aquí y no en el system prompt, para que este
         # sea idéntico entre mensajes y se sirva desde el caché de contexto.
         live = get_live_context(session_id, user_message)
         if live:
             current_parts = [types.Part.from_text(text=live)] + list(current_parts)
-        if user_message and not image_base64:
+        if user_message and not image_base64 and not video_base64:
             post_img = self._social_post_image(user_message)
             if post_img:
                 current_parts = list(current_parts) + [
@@ -275,7 +289,9 @@ class GeminiService:
         audio_base64: Optional[str] = None,
         audio_mime_type: Optional[str] = "audio/ogg",
         image_base64: Optional[str] = None,
-        image_mime_type: Optional[str] = "image/jpeg"
+        image_mime_type: Optional[str] = "image/jpeg",
+        video_base64: Optional[str] = None,
+        video_mime_type: Optional[str] = "video/mp4"
     ) -> str:
         try:
             return self.execute_reply(
@@ -284,7 +300,9 @@ class GeminiService:
                 audio_base64=audio_base64,
                 audio_mime_type=audio_mime_type,
                 image_base64=image_base64,
-                image_mime_type=image_mime_type
+                image_mime_type=image_mime_type,
+                video_base64=video_base64,
+                video_mime_type=video_mime_type
             )
         except Exception as e:
             logger.error(f"Error en GeminiService: {e}")
