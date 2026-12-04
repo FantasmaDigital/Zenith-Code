@@ -103,6 +103,35 @@ class SocialLinksTests(unittest.TestCase):
             self.assertLess(time.time() - start, 1.5)
         self.assertEqual(items[0]["verdict"], "unknown")
 
+    def _numeric_page(self, url, **kw):
+        # Página sin nombre de usuario: Facebook la identifica solo con un número
+        return FakeResp(
+            "https://www.facebook.com/story.php?story_fbid=999&id=61550038745296&share_url=x",
+            b'<meta property="og:url" content="https://www.facebook.com/61550038745296/posts/idea-a-web/999/" />'
+            b'<meta property="og:title" content="Fantasma Digital" />'
+            b'<meta property="og:description" content="Asi pasa tu proyecto de idea a web" />')
+
+    def test_numeric_page_id_is_official(self):
+        settings = mock.Mock(SOCIAL_LINKS="https://www.facebook.com/profile.php?id=61550038745296",
+                             COMPANY_NAME="Otra")
+        with mock.patch.object(sls, "settings", settings), mock.patch("requests.get", side_effect=self._numeric_page):
+            self.assertEqual(sls.official_accounts(), [("facebook", "61550038745296")])
+            note = sls.social_context_note("https://www.facebook.com/share/p/18wXjS38tE/")
+        self.assertIn("OFICIALES", note)
+        self.assertIn("idea a web", note)
+
+    def test_page_name_matches_company_without_links(self):
+        settings = mock.Mock(SOCIAL_LINKS="", COMPANY_NAME="Fantasma  digital")
+        with mock.patch.object(sls, "settings", settings), mock.patch("requests.get", side_effect=self._numeric_page):
+            note = sls.social_context_note("https://www.facebook.com/share/p/18wXjS38tE/")
+        self.assertIn("OFICIALES", note)
+
+    def test_other_page_name_is_not_official(self):
+        settings = mock.Mock(SOCIAL_LINKS="", COMPANY_NAME="Perfumes Lux")
+        with mock.patch.object(sls, "settings", settings), mock.patch("requests.get", side_effect=self._numeric_page):
+            items = sls.analyze_message("https://www.facebook.com/share/p/18wXjS38tE/")
+        self.assertEqual(items[0]["verdict"], "other")
+
     def test_no_links(self):
         self.assertEqual(sls.social_context_note("hola, precio del perfume?"), "")
 
