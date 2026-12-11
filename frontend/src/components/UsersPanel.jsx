@@ -169,7 +169,7 @@ function BillingCard({ apiFetch, apiBase, showToast }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-sm font-medium text-zinc-100">Suscripción</h3>
-          <p className="text-[12px] text-zinc-400 mt-1">Cobro automático con PayPal.</p>
+          <p className="text-[12px] text-zinc-400 mt-1">Plan contratado por tu empresa.</p>
         </div>
         <span className={`text-[11px] font-medium border rounded-full px-2 py-0.5 ${active ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/25' : 'text-amber-300 bg-amber-500/10 border-amber-500/25'}`}>
           {SUB_STATUS[sub.status] || sub.status}

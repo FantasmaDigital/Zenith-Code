@@ -29,7 +29,7 @@ export function ZenithLogo({ size = 32 }) {
 
 // Respaldo si la API no responde: los mismos planes del backend (sin botón de PayPal)
 const FALLBACK = {
-  enabled: false, trial_enabled: false, client_id: '', trial_days: 7,
+  enabled: false, trial_enabled: false, client_id: '', trial_days: 7, setup_fee: 49,
   plans: [
     { key: 'emprendedor', name: 'Emprendedor', monthly: 19, yearly: 190, items: ['1 número de WhatsApp', 'Asistente IA con tu información', 'Bandeja y clientes', '1,000 respuestas IA al mes', '2 usuarios'] },
     { key: 'negocio', name: 'Negocio', monthly: 39, yearly: 390, featured: true, items: ['Todo lo del Emprendedor', '1 módulo: pedidos, citas/CRM o fidelidad', 'Memoria de clientes y automatizaciones', '3,000 respuestas IA al mes', '5 usuarios'] },
@@ -255,10 +255,15 @@ function Checkout({ plan, cycle, config, onClose, upgradeSlug = '' }) {
           </div>
           <button onClick={onClose} aria-label="Cerrar" className="p-1 text-zinc-400 hover:text-white"><X size={18} /></button>
         </div>
+        <p className="mt-2 text-[13px] text-zinc-300">
+          {cycle === 'yearly'
+            ? 'Instalación gratis por pagar el año.'
+            : `Primer cobro, después de la prueba: $${price + config.setup_fee} (primer mes + $${config.setup_fee} de instalación, una sola vez). Luego $${price} al mes.`}
+        </p>
 
         {step === 'form' && upgradeSlug && (
           <form onSubmit={toPay} className="mt-6 space-y-4" noValidate>
-            <p className="text-sm text-zinc-300">Suscribe tu empresa para seguir usando Zenith. Si tu prueba ya terminó, se reactiva en cuanto PayPal confirme.</p>
+            <p className="text-sm text-zinc-300">Suscribe tu empresa para seguir usando Zenith. Si tu prueba ya terminó, se reactiva en cuanto confirmemos tu pago.</p>
             <label className="block text-[13px] text-zinc-400">Correo con el que te registraste
               <input type="email" className={`${input} mt-1`} value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" autoFocus maxLength={160} placeholder="tu@correo.com" />
             </label>
@@ -1183,10 +1188,10 @@ const FAQ = [
   ['¿Me pueden bloquear el número?', 'Zenith responde a quien te escribe; no sirve para enviar mensajes masivos ni spam, que es lo que WhatsApp castiga. Aun así, WhatsApp decide sobre sus números, por eso te recomendamos seguir sus políticas y, si mueves mucho volumen, usar la API oficial (plan Pro).'],
   ['¿Necesito saber de tecnología?', 'No. En la instalación asistida configuramos todo contigo y te enseñamos a usar el panel.'],
   ['¿Cómo funciona la prueba gratis?', 'Después de la demo activamos tu prueba de {dias} días, sin tarjeta y sin cobro. Al terminar, el panel se pausa hasta que elijas un plan y tu información se conserva.'],
-  ['¿Cómo cancelo?', 'Desde tu panel (Ajustes → Suscripción) o desde PayPal, cuando quieras. No hay contrato de permanencia ni penalidad.'],
+  ['¿Cómo cancelo?', 'Cuando quieras, solo avísanos. No hay contrato de permanencia ni penalidad.'],
   ['¿Mis datos y los de mis clientes están seguros?', 'Tu información es tuya. La usamos solo para prestarte el servicio, no la vendemos ni la usamos para publicidad. Puedes pedir una copia cuando quieras.'],
   ['¿Emite facturas electrónicas?', 'Sí. El plan Pro incluye el módulo de facturación electrónica (DTE) para El Salvador.'],
-  ['¿Cómo pago?', 'Con PayPal o con tarjeta a través de PayPal, mensual o anual. Precios en USD, sin IVA.'],
+  ['¿Cómo pago?', 'Mensual o anual; al terminar tu prueba te indicamos cómo pagar. Precios en USD.'],
 ];
 
 function Faq({ trialDays }) {
@@ -1331,7 +1336,7 @@ export default function LandingScreen() {
   useEffect(() => {
     fetch(`${API_BASE}/api/public/billing/config`)
       .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (d && Array.isArray(d.plans) && d.plans.length) setConfig(d); })
+      .then(d => { if (d && Array.isArray(d.plans) && d.plans.length) setConfig({ ...FALLBACK, ...d }); })
       .catch(() => {});
   }, []);
   // El menú se oscurece al bajar y la maqueta del hero se endereza con el scroll
@@ -1472,7 +1477,7 @@ export default function LandingScreen() {
           <div className="max-w-[1200px] mx-auto px-6 py-28">
             <Reveal className="text-center">
               <h2 data-speed="-0.06" className="will-change-transform text-[2rem] sm:text-5xl font-medium tracking-[-0.03em]" style={TITLE_GRADIENT}>Planes</h2>
-              <p className="mt-4 text-zinc-400">Precios en USD, sin IVA. Prueba de {config.trial_days} días gratis después de la demo, sin tarjeta ni contrato.</p>
+              <p className="mt-4 text-zinc-400">Precios en USD. Prueba de {config.trial_days} días gratis después de la demo, sin tarjeta ni contrato.</p>
             </Reveal>
             {upgradeSlug && (
               <div className="mt-6 max-w-xl mx-auto rounded-lg border border-[#FAB61E]/40 bg-[#FAB61E]/[0.08] px-4 py-3 text-sm text-zinc-200 text-center">
@@ -1506,7 +1511,7 @@ export default function LandingScreen() {
                       <span className="text-[2.6rem] font-medium text-zinc-100 tracking-tight">${price}</span>
                       <span className="text-sm text-zinc-500"> {cycle === 'yearly' ? '/ año' : '/ mes'}</span>
                     </p>
-                    <p className="text-xs text-zinc-600 h-4">{cycle === 'yearly' ? `$${(p.yearly / 12).toFixed(2)} al mes` : ''}</p>
+                    <p className="text-xs text-zinc-500 h-4">{cycle === 'yearly' ? `$${(p.yearly / 12).toFixed(2)} al mes · instalación gratis` : `+ $${config.setup_fee} de instalación, una sola vez`}</p>
                     <button onClick={() => setCheckout(p)} className={`mt-6 ${p.featured ? primaryBtn : ghostBtn}`}>
                       {upgradeSlug ? `Suscribirme al ${p.name}` : 'Solicitar demo'}
                     </button>
@@ -1518,7 +1523,11 @@ export default function LandingScreen() {
               })}
             </div>
             <Guarantees />
-            <p className="mt-6 text-center text-xs text-zinc-600">Extras: +2,000 respuestas IA por $10 · instalación asistida $49 (gratis con plan anual).</p>
+            <p className="mt-6 max-w-2xl mx-auto text-center text-[13px] text-zinc-400">
+              Al llegar al límite mensual de respuestas, el asistente deja de contestar hasta el mes siguiente o hasta que subas de plan; tus mensajes siguen llegando a la bandeja.{' '}
+              <a href="/terminos#planes" target="_blank" rel="noopener noreferrer" className="underline text-zinc-200">Ver condiciones de cada plan</a>
+            </p>
+            <p className="mt-6 text-center text-xs text-zinc-600">La instalación (${config.setup_fee}) se cobra una sola vez, después de la prueba. Con el plan anual es gratis.</p>
           </div>
         </section>
 

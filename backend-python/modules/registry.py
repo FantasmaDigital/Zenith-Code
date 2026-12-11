@@ -6,6 +6,7 @@ from typing import Dict, List, Any, Optional
 
 from fastapi import Depends, FastAPI, HTTPException
 
+from services.billing_service import CHOOSABLE_MODULES, billing_service
 from services.tenant_service import FEATURE_ARM, current_tenant, tenant_context, tenant_registry
 
 logger = logging.getLogger("asistente_operativo.modules.registry")
@@ -92,8 +93,37 @@ class ModuleRegistry:
         """Producto del plan al que pertenece el módulo (los módulos sin `feature` son parte del ARM)."""
         return manifest.get("feature") or FEATURE_ARM
 
-    def in_plan(self, manifest: Dict[str, Any]) -> bool:
+    def _has_product(self, manifest: Dict[str, Any]) -> bool:
         return tenant_registry.has_feature(current_tenant(), self.required_feature(manifest))
+
+    def plan_block_reason(self, manifest: Dict[str, Any]) -> str:
+        """Por qué el plan de la empresa en curso no permite el módulo ("" si lo permite)."""
+        name = manifest.get("name", manifest.get("id"))
+        if not self._has_product(manifest):
+            return (f"El plan de esta empresa no incluye el producto «{self.required_feature(manifest)}» "
+                    f"necesario para «{name}».")
+        try:
+            plan = billing_service.plan_of(current_tenant())
+        except Exception as e:
+            logger.warning(f"No se pudo consultar el plan de «{current_tenant()}»: {e}")
+            return ""
+        if not plan or plan["modules"] is None:
+            return ""
+        if plan["modules"] == 0:
+            return f"El plan {plan['name']} no incluye módulos."
+        if manifest.get("id") not in CHOOSABLE_MODULES:
+            return f"«{name}» no está en el plan {plan['name']}; requiere el plan Pro."
+        # Un solo módulo a elegir: vale el primero que la empresa instaló
+        for module_id, instance in self._loaded.items():
+            if module_id in CHOOSABLE_MODULES and self._has_product(instance.manifest):
+                if module_id == manifest.get("id"):
+                    return ""
+                return (f"El plan {plan['name']} incluye un solo módulo y ya está en uso "
+                        f"«{instance.manifest.get('name', module_id)}».")
+        return ""
+
+    def in_plan(self, manifest: Dict[str, Any]) -> bool:
+        return not self.plan_block_reason(manifest)
 
     def get_modules_with_status(self, db_service) -> List[Dict[str, Any]]:
         """Lista todos los módulos disponibles con su estado de instalación y si el plan los incluye."""
@@ -105,7 +135,8 @@ class ModuleRegistry:
             info = dict(instance.manifest)
             info["installed"] = mod_id in installed_ids
             info["feature"] = self.required_feature(instance.manifest)
-            info["in_plan"] = self.in_plan(instance.manifest)
+            info["plan_reason"] = self.plan_block_reason(instance.manifest)
+            info["in_plan"] = not info["plan_reason"]
             result.append(info)
         return result
 
@@ -123,11 +154,9 @@ class ModuleRegistry:
         if instance is None:
             raise ValueError(f"Módulo '{module_id}' no encontrado.")
 
-        if not self.in_plan(instance.manifest):
-            raise ValueError(
-                f"El plan de esta empresa no incluye el producto «{self.required_feature(instance.manifest)}» "
-                f"necesario para «{instance.manifest.get('name', module_id)}»."
-            )
+        reason = self.plan_block_reason(instance.manifest)
+        if reason:
+            raise ValueError(reason)
 
         # Validar dependencias (módulos padre requeridos)
         depends = instance.manifest.get("depends") or []
@@ -196,12 +225,13 @@ class ModuleRegistry:
     # STARTUP
     # ------------------------------------------------------------------
     def load_installed(self, app: FastAPI, db_service) -> None:
-        """Al startup, carga los módulos instalados de CADA empresa activa y monta sus routers (una vez)."""
+        """Al startup, carga los módulos instalados de CADA empresa y monta sus routers (una vez).
+        Incluye las pausadas: no pueden entrar, y al reactivarse ya tienen sus módulos."""
         if not self._discovered:
             self.discover()
         try:
             from services.tenant_service import tenant_registry
-            slugs = tenant_registry.active_slugs()
+            slugs = [t["slug"] for t in tenant_registry.list()]
         except Exception as e:
             logger.error(f"No se pudo listar las empresas para cargar módulos: {e}")
             slugs = [current_tenant()]
@@ -315,7 +345,9 @@ class ModuleRegistry:
     # ------------------------------------------------------------------
     def process_reply(self, session_id: str, reply: str) -> str:
         """Deja que cada módulo activo actúe sobre la respuesta de la IA (p. ej. crear un pedido)."""
-        for instance in self._loaded.values():
+        for instance in list(self._loaded.values()):
+            if not self.in_plan(instance.manifest):
+                continue
             try:
                 reply = instance.process_reply(session_id, reply)
             except Exception as e:

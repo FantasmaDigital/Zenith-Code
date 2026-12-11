@@ -198,8 +198,9 @@ export default function ModulesPanel({
             const installedIds = modules.filter(m => m.installed).map(m => m.id);
             const depends = mod.depends || [];
             const missingParents = depends.filter(d => !installedIds.includes(d));
-            // El plan de la empresa no incluye el producto de este módulo (p. ej. fidelidad sin contratar)
+            // El plan de la empresa no permite este módulo (mod.plan_reason explica por qué)
             const notInPlan = !isInstalled && mod.in_plan === false;
+            const blockedByPlan = isInstalled && mod.in_plan === false;
             const isBlockedByParent = !isInstalled && !notInPlan && missingParents.length > 0;
 
             return (
@@ -283,6 +284,10 @@ export default function ModulesPanel({
                   </div>
                 </div>
 
+                {blockedByPlan && (
+                  <p className="mt-2 text-xs text-amber-300">Desactivado: {mod.plan_reason} Los datos se conservan.</p>
+                )}
+
                 {/* Acciones */}
                 <div className="mt-2 pt-2 border-t border-[#2e2e2e] flex items-center justify-between gap-2">
                   {isInstalled ? (
@@ -296,14 +301,16 @@ export default function ModulesPanel({
                         <span>Desinstalar</span>
                       </button>
 
-                      <button
-                        onClick={() => navigateTo(mod.id)}
-                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-[13px] font-medium text-black hover:brightness-110 transition-all ml-auto"
-                        style={{ backgroundColor: themeColor }}
-                      >
-                        <span>Abrir Tablero</span>
-                        <ArrowRight size={14} />
-                      </button>
+                      {!blockedByPlan && (
+                        <button
+                          onClick={() => navigateTo(mod.id)}
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-[13px] font-medium text-black hover:brightness-110 transition-all ml-auto"
+                          style={{ backgroundColor: themeColor }}
+                        >
+                          <span>Abrir Tablero</span>
+                          <ArrowRight size={14} />
+                        </button>
+                      )}
                     </>
                   ) : (
                     <button
@@ -323,7 +330,7 @@ export default function ModulesPanel({
                           <span>Instalando tablas y rutas...</span>
                         </>
                       ) : notInPlan ? (
-                        <span className="text-xs text-zinc-400">No incluido en el plan de esta empresa (Empresas → productos)</span>
+                        <span className="text-xs text-zinc-400">{mod.plan_reason || 'No incluido en el plan de esta empresa'}</span>
                       ) : isBlockedByParent ? (
                         <span className="text-xs text-zinc-400">
                           Requiere módulo padre (${missingParents.map(d => modules.find(m => m.id === d)?.name || d).join(', ')})

@@ -22,6 +22,8 @@ import {
   MessageCircle,
   Trash2
 } from 'lucide-react';
+import { Banknote } from 'lucide-react';
+import PaymentModal from './PaymentModal';
 
 const SLUG_RE =/^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
 
@@ -135,6 +137,8 @@ export default function TenantsPanel({
   const [createdInvite, setCreatedInvite] = useState(null); // resultado de la invitación al admin
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const [paymentTenant, setPaymentTenant] = useState(null); // empresa a la que se registra un pago
 
   // Modal Cambio Contraseña
   const [pwdModalTenant, setPwdModalTenant] = useState(null);
@@ -737,6 +741,17 @@ export default function TenantsPanel({
                   <span>{isCurrent ? 'Operando' : 'Entrar a Operar'}</span>
                 </button>
 
+                {!isDefault && (
+                  <button
+                    onClick={() => setPaymentTenant(t)}
+                    title="Registrar un pago recibido y activar el plan"
+                    className="h-8 px-2.5 rounded-md border border-[#2e2e2e] bg-[#141414] hover:bg-zinc-800 text-xs font-medium text-zinc-300 hover:text-white flex items-center gap-1.5 transition-colors"
+                  >
+                    <Banknote size={13} className="text-amber-300" />
+                    <span>Registrar pago</span>
+                  </button>
+                )}
+
                 {/* Cambiar Contraseña */}
                 <button
                   onClick={() => {
@@ -802,6 +817,17 @@ export default function TenantsPanel({
           </div>
         )}
       </div>
+
+      {paymentTenant && (
+        <PaymentModal
+          tenant={paymentTenant}
+          apiFetch={apiFetch}
+          apiBase={apiBase}
+          themeColor={themeColor}
+          onClose={() => setPaymentTenant(null)}
+          onDone={(message) => { setPaymentTenant(null); showToast?.(message); load(); }}
+        />
+      )}
 
       {/* MODAL: CREAR NUEVA EMPRESA */}
       {showModal && createPortal(

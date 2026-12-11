@@ -855,7 +855,8 @@ function Dashboard({ onLogout }) {
       const res = await apiFetch(`${API_BASE}/api/modules`);
       if (res.ok) {
         const data = await res.json();
-        const installed = data.filter(m => m.installed).map(m => m.id);
+        // Un módulo instalado que el plan ya no cubre no se muestra (sus datos se conservan)
+        const installed = data.filter(m => m.installed && m.in_plan !== false).map(m => m.id);
         setInstalledModules(installed);
         setModuleManifests(Object.fromEntries(data.map(m => [m.id, m])));
         setModulesLoaded(true);

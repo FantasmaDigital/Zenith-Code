@@ -6,6 +6,8 @@ from services.openai_service import openai_service
 from services.lead_service import lead_service
 from services.message_formatter import clean_chat_formatting
 from services.prompt_service import guard_reply, sanitize_user_message
+from services.billing_service import billing_service
+from services.tenant_service import current_tenant
 
 logger = logging.getLogger("asistente_operativo.ai_router")
 
@@ -97,6 +99,18 @@ class AIServiceRouter:
             lead_service.replace_last_assistant_message(session_id, processed)
         return processed
 
+    @staticmethod
+    def _history_entry(user_message: str, audio_base64: str, image_base64: str, video_base64: str) -> str:
+        """Cómo se guarda el mensaje del cliente cuando ningún motor de IA llega a procesarlo."""
+        entry = (user_message or "").strip()
+        if audio_base64:
+            entry = f"🎙️ [Nota de voz] {entry}".strip()
+        if image_base64:
+            entry = f"🖼️ [Comprobante / Imagen] {entry}".strip()
+        if video_base64:
+            entry = f"🎬 [Video] {entry}".strip()
+        return entry or "[Audio/Imagen]"
+
     def generate_reply(
         self,
         session_id: str,
@@ -111,6 +125,13 @@ class AIServiceRouter:
         primary = self.primary_provider
         fallback = self.fallback_provider
         user_message = sanitize_user_message(user_message)
+        history_entry = self._history_entry(user_message, audio_base64, image_base64, video_base64)
+
+        # Sin respuestas disponibles en el plan: el mensaje queda en la bandeja y la IA guarda silencio
+        if billing_service.ai_quota_exhausted(current_tenant()):
+            logger.warning(f"[{current_tenant()}] Límite mensual de respuestas IA alcanzado; no se responde a {session_id}.")
+            lead_service.add_message(session_id, "user", history_entry)
+            return ""
 
         # 1. Intentar con el proveedor principal
         try:
@@ -159,14 +180,7 @@ class AIServiceRouter:
             "Disculpa el inconveniente, en este momento estamos teniendo una breve intermitencia técnica. "
             "Un asesor tomará contacto contigo pronto."
         )
-        history_entry = (user_message or "").strip()
-        if audio_base64:
-            history_entry = f"🎙️ [Nota de voz] {history_entry}".strip()
-        if image_base64:
-            history_entry = f"🖼️ [Comprobante / Imagen] {history_entry}".strip()
-        if video_base64:
-            history_entry = f"🎬 [Video] {history_entry}".strip()
-        lead_service.add_message(session_id, "user", history_entry or "[Audio/Imagen]")
+        lead_service.add_message(session_id, "user", history_entry)
         lead_service.add_message(session_id, "assistant", fallback_msg)
         return fallback_msg
 
