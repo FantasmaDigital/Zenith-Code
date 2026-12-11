@@ -11,7 +11,7 @@ const LEGAL = {
 };
 
 export const LEGAL_ROUTES = { privacidad: 'privacy', cookies: 'cookies', terminos: 'terms' };
-const TERMS_UPDATED = '14 de noviembre de 2026';
+const TERMS_UPDATED = '11 de diciembre de 2026';
 export const getLegalPage = () => {
   const first = (window.location.pathname.split('/').filter(Boolean)[0] || '').toLowerCase();
   return LEGAL_ROUTES[first] || null;
@@ -21,9 +21,9 @@ const contact = LEGAL.email
   ? <a className="text-zinc-100 underline" href={`mailto:${LEGAL.email}`}>{LEGAL.email}</a>
   : 'los canales de contacto publicados en nuestro sitio';
 
-function Section({ title, children }) {
+function Section({ id, title, children }) {
   return (
-    <section className="space-y-2">
+    <section id={id} className="space-y-2 scroll-mt-6">
       <h2 className="text-base font-semibold text-zinc-100">{title}</h2>
       <div className="space-y-2 text-[14px] leading-relaxed text-zinc-300">{children}</div>
     </section>
@@ -33,6 +33,13 @@ function Section({ title, children }) {
 function List({ items }) {
   return <ul className="list-disc pl-5 space-y-1">{items.map(i => <li key={i}>{i}</li>)}</ul>;
 }
+
+// Debe coincidir con PLANS en backend-python/services/billing_service.py, que es lo que se aplica
+const PLAN_TERMS = [
+  ['Emprendedor', '1,000', '2', 'Ninguno'],
+  ['Negocio', '3,000', '5', 'Uno: pedidos, citas/CRM o fidelidad'],
+  ['Pro', '8,000', '15', 'Todos'],
+];
 
 function PrivacyContent() {
   return (
@@ -115,28 +122,71 @@ function TermsContent() {
         <List items={[
           'Las cuentas se crean después de solicitar una demo. Tras la demo, y a nuestro criterio, activamos una prueba gratis de 7 días naturales, una sola vez por negocio.',
           'La prueba no requiere tarjeta y no genera ningún cobro. Al terminar, el panel se pausa hasta que el Cliente se suscriba; la información se conserva al menos 30 días para que pueda continuar donde la dejó.',
-          'Al suscribirse con PayPal, el plan incluye un periodo inicial sin cobro de 7 días; el primer cobro ocurre al terminarlo y, si el Cliente cancela antes, no se le cobra.',
+          'Para continuar después de la prueba, el Cliente elige el plan mensual o anual y coordina el pago con nosotros; el servicio se reactiva al confirmarlo.',
           'Podemos negar o terminar una prueba si detectamos abuso (por ejemplo, solicitudes repetidas para encadenar pruebas).',
         ]} />
       </Section>
       <Section title="4. Planes, precios y pagos">
         <List items={[
-          'Los precios se publican en este sitio en dólares de los Estados Unidos (USD) y no incluyen IVA ni otros impuestos aplicables, que se agregarán cuando corresponda.',
-          'Las suscripciones son mensuales o anuales, se cobran por adelantado y se renuevan automáticamente al final de cada periodo mediante PayPal (cuenta PayPal o tarjeta), hasta que el Cliente cancele.',
-          'Los límites de cada plan (respuestas de IA al mes, usuarios, números y módulos) se muestran en la página de planes. Si se superan, podemos ofrecer paquetes adicionales o el cambio a un plan superior; no se cobra ningún extra sin que el Cliente lo acepte.',
-          'Si un cobro falla, PayPal lo reintentará. Tras dos intentos fallidos la suscripción puede suspenderse y el panel pausarse hasta regularizar el pago.',
+          'Los precios se publican en este sitio en dólares de los Estados Unidos (USD). El precio publicado es el total a pagar.',
+          'Las suscripciones son mensuales o anuales y se pagan por adelantado, por los medios de pago que indiquemos al Cliente.',
+          'La instalación cuesta USD 49 y se cobra una sola vez, al terminar la prueba gratis, junto con el primer pago mensual. Después solo se cobra la mensualidad.',
+          'Quien paga el plan anual no paga instalación.',
+          'Cada plan tiene límites de uso y módulos incluidos, descritos en la sección 5. No se cobra ningún extra sin que el Cliente lo acepte.',
+          'Si un pago no se recibe a tiempo, el panel puede pausarse hasta regularizarlo.',
           'Podemos cambiar los precios con al menos 30 días de aviso por correo; el nuevo precio aplica desde la siguiente renovación. Si el Cliente no está de acuerdo puede cancelar antes de esa fecha.',
         ]} />
       </Section>
-      <Section title="5. Cancelación y reembolsos">
+      <Section id="planes" title="5. Límites y módulos de cada plan">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="text-zinc-100 border-b border-[#333]">
+                <th className="py-2 pr-3 font-semibold">Plan</th>
+                <th className="py-2 pr-3 font-semibold">Respuestas de IA al mes</th>
+                <th className="py-2 pr-3 font-semibold">Usuarios</th>
+                <th className="py-2 font-semibold">Módulos</th>
+              </tr>
+            </thead>
+            <tbody>
+              {PLAN_TERMS.map(([plan, replies, users, modules]) => (
+                <tr key={plan} className="border-b border-[#222] align-top">
+                  <td className="py-2 pr-3 text-zinc-100">{plan}</td>
+                  <td className="py-2 pr-3">{replies}</td>
+                  <td className="py-2 pr-3">{users}</td>
+                  <td className="py-2">{modules}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p><b className="text-zinc-100">Respuestas de IA</b></p>
         <List items={[
-          'El Cliente puede cancelar en cualquier momento desde el panel (Ajustes → Suscripción) o desde su cuenta de PayPal. No hay contrato de permanencia ni penalidad.',
+          'El conteo es por mes calendario (hora de El Salvador), también en los planes anuales y durante la prueba gratis. Se reinicia el día 1 y las respuestas no usadas no se acumulan.',
+          'Al llegar al límite, el asistente deja de responder automáticamente hasta el mes siguiente o hasta que el Cliente pase a un plan superior. El cliente final no recibe ningún aviso.',
+          'Los mensajes que lleguen en ese tiempo siguen entrando a la bandeja, y el equipo del Cliente puede contestarlos a mano.',
+          'El Cliente puede ver cuántas respuestas lleva en la sección «Suscripción» de su panel y es responsable de revisarlo.',
+        ]} />
+        <p><b className="text-zinc-100">Usuarios</b></p>
+        <List items={[
+          'Cuentan los usuarios activos y las invitaciones pendientes. Con el cupo lleno no se puede invitar ni reactivar a nadie hasta liberar un puesto o cambiar de plan.',
+        ]} />
+        <p><b className="text-zinc-100">Módulos y cambio de plan</b></p>
+        <List items={[
+          'El plan Negocio incluye un solo módulo a elegir entre pedidos, citas/CRM y fidelidad. Para cambiarlo, el Cliente debe solicitarlo.',
+          'Al bajar de plan, los módulos que el nuevo plan no incluye se desactivan; si el nuevo plan es Negocio y había varios de los elegibles, queda activo el primero que se instaló. La información no se borra y vuelve a estar disponible al subir de plan.',
+          'Al bajar de plan no se elimina ningún usuario, pero no se pueden agregar más mientras se supere el nuevo cupo.',
+        ]} />
+      </Section>
+      <Section title="6. Cancelación y reembolsos">
+        <List items={[
+          'El Cliente puede cancelar en cualquier momento avisándonos. No hay contrato de permanencia ni penalidad.',
           'Al cancelar, el servicio sigue disponible hasta el final del periodo ya pagado (más 5 días de gracia) y después se pausa.',
           'Los pagos ya realizados no son reembolsables, salvo cuando la ley aplicable lo exija o cuando el servicio haya fallado por causas atribuibles a nosotros de forma que no pudo usarse; en ese caso se reembolsa la parte proporcional.',
           'Los planes anuales cancelados durante los primeros 14 días después del primer cobro se reembolsan completos.',
         ]} />
       </Section>
-      <Section title="6. Obligaciones del Cliente">
+      <Section title="7. Obligaciones del Cliente">
         <List items={[
           'Mantener seguras sus contraseñas y responder por lo que hagan los usuarios que invite.',
           'Proporcionar información veraz sobre su negocio y revisar la que carga para que use el asistente (precios, horarios, políticas).',
@@ -146,22 +196,22 @@ function TermsContent() {
         ]} />
         <p>Podemos suspender una cuenta que incumpla estas obligaciones, avisando cuando sea posible.</p>
       </Section>
-      <Section title="7. Inteligencia artificial">
+      <Section title="8. Inteligencia artificial">
         <p>Las respuestas del asistente se generan automáticamente y pueden contener errores. El Cliente es responsable de configurar y supervisar su asistente y de lo que este comunica en su nombre; el panel le permite revisar conversaciones y tomar el control en cualquier momento. No garantizamos que el asistente cierre ventas ni resultados comerciales concretos.</p>
       </Section>
-      <Section title="8. Datos e información del Cliente">
+      <Section title="9. Datos e información del Cliente">
         <p>La información que el Cliente y sus clientes cargan o generan en {LEGAL.product} pertenece al Cliente. La tratamos por su cuenta y solo para prestar el servicio, según la Política de privacidad. El Cliente puede solicitar una copia de sus datos mientras su cuenta esté activa o dentro de los 30 días posteriores a la pausa; después podemos eliminarlos, salvo lo que la ley obligue a conservar.</p>
       </Section>
-      <Section title="9. Propiedad intelectual">
+      <Section title="10. Propiedad intelectual">
         <p>El software, la marca {LEGAL.product} y sus contenidos son de {LEGAL.company}. La suscripción otorga una licencia de uso no exclusiva e intransferible mientras esté vigente. No está permitido copiar, revender, descompilar ni ofrecer el servicio a terceros sin autorización escrita.</p>
       </Section>
-      <Section title="10. Disponibilidad y responsabilidad">
-        <p>Trabajamos para mantener el servicio disponible y seguro, pero puede haber interrupciones por mantenimiento o por fallas de terceros (WhatsApp/Meta, PayPal, proveedores de IA, alojamiento o internet). El servicio se ofrece «tal cual». En la medida permitida por la ley, no respondemos por daños indirectos, lucro cesante ni pérdida de ventas, y nuestra responsabilidad total frente al Cliente se limita al monto que este pagó en los 3 meses anteriores al hecho que la origina.</p>
+      <Section title="11. Disponibilidad y responsabilidad">
+        <p>Trabajamos para mantener el servicio disponible y seguro, pero puede haber interrupciones por mantenimiento o por fallas de terceros (WhatsApp/Meta, proveedores de IA, alojamiento o internet). El servicio se ofrece «tal cual». En la medida permitida por la ley, no respondemos por daños indirectos, lucro cesante ni pérdida de ventas, y nuestra responsabilidad total frente al Cliente se limita al monto que este pagó en los 3 meses anteriores al hecho que la origina.</p>
       </Section>
-      <Section title="11. Cambios a estos Términos">
+      <Section title="12. Cambios a estos Términos">
         <p>Podemos actualizar estos Términos. Publicaremos la nueva versión en esta página y, si el cambio es relevante, avisaremos por correo con al menos 15 días de anticipación. Seguir usando el servicio después de esa fecha implica aceptarla.</p>
       </Section>
-      <Section title="12. Ley aplicable y contacto">
+      <Section title="13. Ley aplicable y contacto">
         <p>Estos Términos se rigen por las leyes de la República de {LEGAL.country}, incluida la Ley de Protección al Consumidor cuando sea aplicable. Cualquier controversia se intentará resolver primero de forma directa; de no lograrse, se someterá a los tribunales competentes de San Salvador. Para dudas, soporte o reclamos escríbenos a {contact}.</p>
       </Section>
     </>
@@ -198,7 +248,11 @@ export function LegalPage({ page }) {
   const isPrivacy = page === 'privacy';
   const isTerms = page === 'terms';
   const title = isTerms ? 'Términos y condiciones' : isPrivacy ? 'Política de privacidad' : 'Política de cookies';
-  useEffect(() => { document.title = `${title} · ${LEGAL.product}`; window.scrollTo(0, 0); }, [title]);
+  useEffect(() => {
+    document.title = `${title} · ${LEGAL.product}`;
+    const target = window.location.hash && document.getElementById(window.location.hash.slice(1));
+    if (target) target.scrollIntoView(); else window.scrollTo(0, 0);
+  }, [title]);
   const back = () => (window.history.length > 1 ? window.history.back() : window.location.assign('/'));
 
   return (

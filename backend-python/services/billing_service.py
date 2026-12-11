@@ -13,6 +13,7 @@ Flujo:
 Credenciales solo por variables de entorno: PAYPAL_CLIENT_ID, PAYPAL_SECRET, PAYPAL_MODE (sandbox|live),
 PAYPAL_WEBHOOK_ID. Los plan_id de PayPal se crean con setup_plans() y se guardan en la base (no en el código).
 """
+import calendar
 import json
 import logging
 import os
@@ -30,29 +31,34 @@ from services.tenant_service import (DEFAULT_TENANT, FEATURE_ARM, FEATURE_LOYALT
 logger = logging.getLogger("asistente_operativo.billing")
 
 TRIAL_DAYS = 7
+# Instalación: se cobra una sola vez, con el primer pago mensual después de la prueba. El plan anual no la paga.
+SETUP_FEE = 49
 GRACE_DAYS = 5
 
-# Catálogo comercial (precios en USD, sin IVA). Los límites se muestran al cliente; su control fino es aparte.
+# Catálogo comercial (precios finales en USD). Los límites se muestran al cliente; su control fino es aparte.
 PLANS: Dict[str, Dict[str, Any]] = {
     "emprendedor": {
         "name": "Emprendedor", "monthly": 19, "yearly": 190, "features": [FEATURE_ARM],
-        "ai_replies": 1000, "users": 2,
+        "ai_replies": 1000, "users": 2, "modules": 0,
         "items": ["1 número de WhatsApp", "Asistente IA con tu información", "Bandeja y clientes",
                   "1,000 respuestas IA al mes", "2 usuarios"],
     },
     "negocio": {
         "name": "Negocio", "monthly": 39, "yearly": 390, "features": [FEATURE_ARM, FEATURE_LOYALTY],
-        "ai_replies": 3000, "users": 5, "featured": True,
+        "ai_replies": 3000, "users": 5, "modules": 1, "featured": True,
         "items": ["Todo lo del Emprendedor", "1 módulo: pedidos, citas/CRM o fidelidad", "Memoria de clientes y automatizaciones",
                   "3,000 respuestas IA al mes", "5 usuarios"],
     },
     "pro": {
         "name": "Pro", "monthly": 79, "yearly": 790, "features": [FEATURE_ARM, FEATURE_LOYALTY],
-        "ai_replies": 8000, "users": 15,
+        "ai_replies": 8000, "users": 15, "modules": None,  # None = todos
         "items": ["Todos los módulos: inventario, caja, DTE y fidelidad", "API oficial de WhatsApp (opcional)",
                   "8,000 respuestas IA al mes", "15 usuarios", "Soporte prioritario"],
     },
 }
+# Módulos entre los que elige un plan que solo incluye uno (pedidos, citas/CRM o fidelidad)
+CHOOSABLE_MODULES = ("restaurant", "services", "loyalty")
+PLAN_CACHE_TTL = 30.0
 CYCLES = ("monthly", "yearly")
 PLAN_IDS_SETTING = "PAYPAL_PLAN_IDS"  # JSON {"negocio:monthly": "P-...", ...} en la empresa principal
 
@@ -60,8 +66,10 @@ PLAN_IDS_SETTING = "PAYPAL_PLAN_IDS"  # JSON {"negocio:monthly": "P-...", ...} e
 ACTIVE_STATES = {"APPROVAL_PENDING", "APPROVED", "ACTIVE"}
 # Prueba gratis sin tarjeta: la empresa funciona hasta paid_until; luego se pausa hasta que se suscriba
 TRIAL_STATUS = "TRIAL"
+# Suscripción cobrada por fuera (sin PayPal): la registra el superadmin y vence en paid_until
+MANUAL_PREFIX = "MANUAL-"
 MAX_TRIAL_DAYS = 90
-TERMS_VERSION = "2026-11-14"
+TERMS_VERSION = "2026-12-11"
 EMAIL_RE = r"[^@\s]+@[^@\s]+\.[^@\s]+"
 
 
@@ -71,6 +79,21 @@ def _now() -> datetime:
 
 def _iso(dt: datetime) -> str:
     return dt.isoformat(timespec="seconds")
+
+
+def _parse_date(value: str) -> Optional[datetime]:
+    try:
+        return datetime.fromisoformat((value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _add_period(start: datetime, cycle: str) -> datetime:
+    """Un mes o un año después. Si ese día no existe (31 de enero + 1 mes), el último del mes."""
+    months = 12 if cycle == "yearly" else 1
+    total = start.year * 12 + start.month - 1 + months
+    year, month = total // 12, total % 12 + 1
+    return start.replace(year=year, month=month, day=min(start.day, calendar.monthrange(year, month)[1]))
 
 
 class PayPalError(RuntimeError):
@@ -83,7 +106,9 @@ class BillingService:
         self._token_exp = 0.0
         self._ready = False
         self._lock = threading.Lock()
+        self._payment_lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
+        self._plan_cache: Dict[str, tuple] = {}  # empresa -> (clave del plan|None, expira)
 
     # ------------------------------------------------------------------ configuración
     @property
@@ -131,7 +156,7 @@ class BillingService:
         enabled = self.is_configured() and all(p["paypal_plan_monthly"] for p in plans)
         return {"enabled": enabled, "client_id": self.client_id if enabled else "", "mode": self.mode,
                 # Altas siempre manuales: el público solicita una demo; un superadmin crea la empresa y su prueba
-                "trial_days": TRIAL_DAYS, "trial_enabled": False, "terms_version": TERMS_VERSION, "plans": plans}
+                "trial_days": TRIAL_DAYS, "trial_enabled": False, "terms_version": TERMS_VERSION, "setup_fee": SETUP_FEE, "plans": plans}
 
     def request_demo(self, name: str, company: str, email: str, phone: str, plan_key: str, message: str) -> None:
         """Solicitud pública de demo: se guarda y se avisa por correo a ventas (SALES_EMAIL)."""
@@ -256,9 +281,36 @@ class BillingService:
             raise PayPalError(f"PayPal respondió {res.status_code} en {path}: {detail}")
         return res.json() if res.content else {}
 
+    @staticmethod
+    def _billing_cycles(plan: Dict[str, Any], cycle: str) -> List[Dict[str, Any]]:
+        """Días gratis y luego el cobro. En el mensual, el primer mes pagado suma la instalación."""
+        unit = "MONTH" if cycle == "monthly" else "YEAR"
+        price = plan["monthly"] if cycle == "monthly" else plan["yearly"]
+
+        def step(tenure: str, interval: str, total: int, amount: Optional[float] = None):
+            data = {"frequency": {"interval_unit": interval, "interval_count": TRIAL_DAYS if interval == "DAY" else 1},
+                    "tenure_type": tenure, "total_cycles": total}
+            if amount is not None:
+                data["pricing_scheme"] = {"fixed_price": {"value": f"{amount:.2f}", "currency_code": "USD"}}
+            return data
+
+        steps = [step("TRIAL", "DAY", 1)]
+        if cycle == "monthly":
+            steps.append(step("TRIAL", "MONTH", 1, price + SETUP_FEE))  # PayPal admite dos tramos iniciales
+        steps.append(step("REGULAR", unit, 0, price))
+        return [{**s, "sequence": i} for i, s in enumerate(steps, 1)]
+
     def setup_plans(self) -> Dict[str, str]:
         """Crea en PayPal el producto y los 6 planes (3 niveles × mensual/anual) que falten. Idempotente."""
         ids = self._plan_ids()
+        if ids.get("_setup_fee") != str(SETUP_FEE):
+            # Los planes mensuales creados sin esta instalación se reemplazan. Su id se conserva
+            # para seguir reconociendo a quienes ya están suscritos con ellos.
+            for key in PLANS:
+                old = ids.pop(f"{key}:monthly", "")
+                if old:
+                    ids[f"{key}:monthly@{old}"] = old
+            ids["_setup_fee"] = str(SETUP_FEE)
         product_id = ids.get("_product")
         if not product_id:
             product = self._api("POST", "/v1/catalogs/products", {
@@ -270,19 +322,11 @@ class BillingService:
                 slot = f"{key}:{cycle}"
                 if ids.get(slot):
                     continue
-                price = p["monthly"] if cycle == "monthly" else p["yearly"]
-                unit = "MONTH" if cycle == "monthly" else "YEAR"
                 plan = self._api("POST", "/v1/billing/plans", {
                     "product_id": product_id,
                     "name": f"Zenith {p['name']} ({'mensual' if cycle == 'monthly' else 'anual'})",
                     "status": "ACTIVE",
-                    "billing_cycles": [
-                        {"frequency": {"interval_unit": "DAY", "interval_count": TRIAL_DAYS},
-                         "tenure_type": "TRIAL", "sequence": 1, "total_cycles": 1},
-                        {"frequency": {"interval_unit": unit, "interval_count": 1}, "tenure_type": "REGULAR",
-                         "sequence": 2, "total_cycles": 0,
-                         "pricing_scheme": {"fixed_price": {"value": f"{price:.2f}", "currency_code": "USD"}}},
-                    ],
+                    "billing_cycles": self._billing_cycles(p, cycle),
                     "payment_preferences": {"auto_bill_outstanding": True, "setup_fee_failure_action": "CONTINUE",
                                             "payment_failure_threshold": 2},
                 })
@@ -318,7 +362,10 @@ class BillingService:
 
     # ------------------------------------------------------------------ base de datos
     def _run(self, sql: str, params: tuple = (), fetch: bool = False):
-        return tenant_registry._run(sql, params, fetch=fetch)
+        result = tenant_registry._run(sql, params, fetch=fetch)
+        if not fetch and "zenith_subscriptions" in sql:
+            self._plan_cache.clear()  # cambió una suscripción: el plan guardado ya no vale
+        return result
 
     def ensure(self) -> None:
         if self._ready:
@@ -345,13 +392,18 @@ class BillingService:
                     self._run(f"ALTER TABLE zenith_demo_requests ADD COLUMN {col}")
                 except Exception:
                     pass  # ya existe
+            self._run("""CREATE TABLE IF NOT EXISTS zenith_payments (
+                payment_id VARCHAR(40) PRIMARY KEY, tenant VARCHAR(40) NOT NULL, plan_key VARCHAR(20) NOT NULL,
+                cycle VARCHAR(10) NOT NULL, price INTEGER NOT NULL, setup_fee INTEGER NOT NULL,
+                covers_until VARCHAR(40), created_at VARCHAR(40))""")
+            self._plan_cache.clear()
             self._ready = True
 
     def _plan_for_paypal_id(self, plan_id: str) -> Optional[tuple]:
         for slot, pid in self._plan_ids().items():
             if pid == plan_id and ":" in slot:
                 key, cycle = slot.split(":", 1)
-                return key, cycle
+                return key, cycle.split("@")[0]
         return None
 
     def subscription_for_tenant(self, tenant: str) -> Optional[Dict[str, Any]]:
@@ -367,6 +419,105 @@ class BillingService:
         row["plan_name"] = plan.get("name", row["plan_key"])
         row["price"] = plan.get("monthly" if row["cycle"] == "monthly" else "yearly")
         return row
+
+    # ------------------------------------------------------------------ límites del plan
+    def plan_of(self, tenant: str) -> Optional[Dict[str, Any]]:
+        """Plan contratado, o None (sin restricciones) para la empresa principal y las que no tienen plan.
+        Se consulta en cada mensaje, por eso se guarda unos segundos."""
+        tenant = normalize_slug(tenant)
+        if tenant == DEFAULT_TENANT:
+            return None
+        self.ensure()
+        hit = self._plan_cache.get(tenant)
+        if not hit or hit[1] < time.time():
+            sub = self.subscription_for_tenant(tenant)
+            hit = self._plan_cache[tenant] = (sub["plan_key"] if sub else None, time.time() + PLAN_CACHE_TTL)
+        return PLANS.get(hit[0])
+
+    def plan_limit(self, tenant: str, key: str) -> Optional[int]:
+        """Tope del plan contratado (`ai_replies` al mes o `users`). None = sin límite:
+        la empresa principal y las empresas sin plan registrado."""
+        if normalize_slug(tenant) == DEFAULT_TENANT:
+            return None
+        sub = self.subscription_for_tenant(tenant)
+        return PLANS.get(sub["plan_key"], {}).get(key) if sub else None
+
+    def ai_quota_exhausted(self, tenant: str) -> bool:
+        """¿La empresa ya gastó las respuestas IA de este mes? Ante un error responde que no:
+        es preferible regalar una respuesta que dejar mudo a un negocio que sí paga."""
+        try:
+            limit = self.plan_limit(tenant, "ai_replies")
+            if limit is None:
+                return False
+            from services.metrics_service import metrics_service
+            return metrics_service.replies_this_month() >= limit
+        except Exception as e:
+            logger.warning(f"No se pudo revisar el límite de respuestas IA de «{tenant}»: {e}")
+            return False
+
+    # ------------------------------------------------------------------ pagos cobrados por fuera (sin PayPal)
+    def payment_quote(self, tenant: str, plan_key: str = "", cycle: str = "") -> Dict[str, Any]:
+        """Cuánto cobrar y hasta cuándo quedaría activa la empresa. No registra nada."""
+        self.ensure()
+        tenant = normalize_slug(tenant)
+        if tenant == DEFAULT_TENANT or not tenant_registry.get(tenant):
+            raise ValueError("Elige una empresa cliente que exista.")
+        current = self.subscription_for_tenant(tenant)
+        plan_key = plan_key or (current or {}).get("plan_key") or "negocio"
+        cycle = cycle or (current or {}).get("cycle") or "monthly"
+        if plan_key not in PLANS:
+            raise ValueError("Plan inválido.")
+        if cycle not in CYCLES:
+            raise ValueError("El pago debe ser mensual o anual.")
+        subscription_id = (current or {}).get("subscription_id", "")
+        if subscription_id.startswith("I-") and current["status"] in ACTIVE_STATES:
+            raise ValueError("Esa empresa ya paga por PayPal; cancela esa suscripción antes de registrar pagos.")
+
+        # Lo que aún tenga (prueba o periodo pagado) no se pierde: el nuevo periodo empieza al terminar
+        start = _now()
+        if current and (current["status"] == TRIAL_STATUS or subscription_id.startswith(MANUAL_PREFIX)):
+            ends = _parse_date(current.get("paid_until"))
+            if ends and ends > start:
+                start = ends
+
+        paid_before = bool(
+            self._run("SELECT 1 FROM zenith_payments WHERE tenant = ?", (tenant,), fetch=True)
+            or self._run("SELECT 1 FROM zenith_subscriptions WHERE tenant = ? AND subscription_id LIKE ?",
+                         (tenant, "I-%"), fetch=True))
+        # Instalación: solo en el primer pago, y solo si es mensual
+        setup_fee = SETUP_FEE if cycle == "monthly" and not paid_before else 0
+        price = PLANS[plan_key][cycle]
+        return {"tenant": tenant, "plan_key": plan_key, "plan_name": PLANS[plan_key]["name"], "cycle": cycle,
+                "price": price, "setup_fee": setup_fee, "total": price + setup_fee, "first_payment": not paid_before,
+                "starts": _iso(start), "paid_until": _iso(_add_period(start, cycle))}
+
+    def register_payment(self, tenant: str, plan_key: str, cycle: str) -> Dict[str, Any]:
+        """Superadmin: anota un pago recibido y deja la empresa activa con ese plan hasta la nueva fecha."""
+        import uuid
+        with self._payment_lock:  # dos clics seguidos no deben cobrar la instalación dos veces
+            quote = self.payment_quote(tenant, plan_key, cycle)
+            tenant, until, now = quote["tenant"], quote["paid_until"], _iso(_now())
+            current = self.subscription_for_tenant(tenant) or {}
+            manual_id = f"{MANUAL_PREFIX}{tenant}"[:60]
+            self._run("INSERT INTO zenith_payments (payment_id, tenant, plan_key, cycle, price, setup_fee, "
+                      "covers_until, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                      (uuid.uuid4().hex, tenant, plan_key, cycle, quote["price"], quote["setup_fee"], until, now))
+            self._run("UPDATE zenith_subscriptions SET status = 'CONVERTED', updated_at = ? "
+                      "WHERE tenant = ? AND subscription_id <> ?", (now, tenant, manual_id))
+            if self._run("SELECT 1 FROM zenith_subscriptions WHERE subscription_id = ?", (manual_id,), fetch=True):
+                self._run("UPDATE zenith_subscriptions SET plan_key = ?, cycle = ?, status = 'ACTIVE', "
+                          "next_billing_at = ?, paid_until = ?, updated_at = ? WHERE subscription_id = ?",
+                          (plan_key, cycle, until, until, now, manual_id))
+            else:
+                self._run("INSERT INTO zenith_subscriptions (subscription_id, tenant, plan_key, cycle, status, email, "
+                          "next_billing_at, paid_until, created_at, updated_at, terms_accepted) "
+                          "VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)",
+                          (manual_id, tenant, plan_key, cycle, current.get("email", ""), until, until, now, now,
+                           current.get("terms_accepted") or ""))
+        tenant_registry.update(tenant, features=PLANS[plan_key]["features"])
+        self.enforce(tenant)  # reactiva la empresa si estaba pausada
+        logger.info(f"💵 Pago registrado: «{tenant}» {plan_key}/{cycle} ${quote['total']}, activa hasta {until}.")
+        return quote
 
     # ------------------------------------------------------------------ alta desde la página de ventas
     def start_trial(self, company: str, slug: str, email: str, plan_key: str, cycle: str = "monthly",
@@ -520,8 +671,8 @@ class BillingService:
                 should_be_active = _now() < datetime.fromisoformat(sub["paid_until"].replace("Z", "+00:00"))
             except (ValueError, AttributeError):
                 should_be_active = False
-        elif sub["status"] in ("CANCELLED", "EXPIRED"):
-            # Cancelada: conserva el acceso hasta el fin del periodo pagado (+ días de gracia)
+        elif sub["status"] in ("CANCELLED", "EXPIRED") or sub["subscription_id"].startswith(MANUAL_PREFIX):
+            # Cancelada, o pagada por fuera: acceso hasta el fin del periodo pagado (+ días de gracia)
             limit = sub.get("paid_until") or ""
             try:
                 until = datetime.fromisoformat(limit.replace("Z", "+00:00")) + timedelta(days=GRACE_DAYS)
@@ -543,7 +694,8 @@ class BillingService:
             return self.subscription_for_tenant(tenant)
         if not sub or sub["status"] not in ACTIVE_STATES:
             raise ValueError("No hay una suscripción activa.")
-        self._api("POST", f"/v1/billing/subscriptions/{sub['subscription_id']}/cancel", {"reason": reason[:120]})
+        if not sub["subscription_id"].startswith(MANUAL_PREFIX):  # las pagadas por fuera no existen en PayPal
+            self._api("POST", f"/v1/billing/subscriptions/{sub['subscription_id']}/cancel", {"reason": reason[:120]})
         self._run("UPDATE zenith_subscriptions SET status = 'CANCELLED', updated_at = ? WHERE subscription_id = ?",
                   (_iso(_now()), sub["subscription_id"]))
         self.enforce(tenant)
@@ -560,7 +712,8 @@ class BillingService:
             if self.is_configured():
                 try:
                     ids = self._plan_ids()
-                    if not all(ids.get(f"{k}:{c}") for k in PLANS for c in CYCLES):
+                    complete = all(ids.get(f"{k}:{c}") for k in PLANS for c in CYCLES)
+                    if not complete or ids.get("_setup_fee") != str(SETUP_FEE):
                         self.setup_plans()
                 except Exception as e:
                     logger.warning(f"No se pudieron crear los planes de PayPal: {e}")

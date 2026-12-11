@@ -163,6 +163,15 @@ class MetricsService(TenantReadyMixin):
         except Exception as e:
             logger.warning(f"No se pudo registrar la métrica de la respuesta: {e}")
 
+    def replies_this_month(self) -> int:
+        """Respuestas que la IA ha generado en el mes calendario (hora local) para la empresa actual."""
+        self._ensure()
+        start = datetime.now(self._local_tz()).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        with self._conn() as run:
+            rows = run.rows(run("SELECT COUNT(*) AS n FROM agent_runs WHERE outcome IN ('ok', 'fallback') "
+                                "AND created_at >= ?", (start.astimezone(timezone.utc).isoformat(),)))
+        return int(rows[0]["n"])
+
     # ------------------------------------------------------------------
     # PRECIOS Y COSTO
     # ------------------------------------------------------------------
