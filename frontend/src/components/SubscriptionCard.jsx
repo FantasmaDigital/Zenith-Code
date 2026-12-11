@@ -17,15 +17,31 @@ const fmt = (iso) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-SV', { day: 'numeric', month: 'long', year: 'numeric' });
 };
 
+function UsageBar({ label, used, limit }) {
+  const pct = Math.min(100, Math.round((used / limit) * 100));
+  return (
+    <div>
+      <div className="flex justify-between text-[13px] text-zinc-400">
+        <span>{label}</span>
+        <span className="tabular-nums">{used.toLocaleString('en-US')} de {limit.toLocaleString('en-US')}</span>
+      </div>
+      <div className="mt-1 h-1.5 rounded-full bg-[#2e2e2e] overflow-hidden">
+        <div className={`h-full ${pct >= 100 ? 'bg-rose-400' : 'bg-[#FAB61E]'}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
 // Plan y estado de la suscripción de la empresa (Ajustes). apiFetch añade el token del panel.
 export default function SubscriptionCard({ apiBase, apiFetch, tenantSlug }) {
   const [sub, setSub] = useState(undefined);
+  const [usage, setUsage] = useState(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
   const load = () => apiFetch(`${apiBase}/api/billing/me`)
     .then(r => (r.ok ? r.json() : { subscription: null }))
-    .then(d => setSub(d.subscription || null))
+    .then(d => { setUsage(d.usage || null); setSub(d.subscription || null); })
     .catch(() => setSub(null));
 
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -70,6 +86,15 @@ export default function SubscriptionCard({ apiBase, apiFetch, tenantSlug }) {
           {isTrial && <p>Te quedan <b className="text-[#FAB61E]">{daysLeft} {daysLeft === 1 ? 'día' : 'días'}</b> de prueba (hasta el {fmt(sub.paid_until)}). Sin tarjeta: no se cobra nada si no te suscribes.</p>}
           {!isTrial && sub.next_billing_at && ['ACTIVE', 'APPROVED'].includes(sub.status) && <p>Próximo cobro: {fmt(sub.next_billing_at)}</p>}
           {sub.status === 'CANCELLED' && sub.paid_until && <p>Tienes acceso hasta el {fmt(sub.paid_until)}.</p>}
+          {usage && (
+            <div className="pt-3 space-y-3">
+              <UsageBar label="Respuestas IA este mes" {...usage.ai_replies} />
+              <UsageBar label="Usuarios" {...usage.users} />
+              {usage.ai_replies.used >= usage.ai_replies.limit && (
+                <p className="text-rose-300">Llegaste al límite: el asistente no responderá hasta el próximo mes o hasta que cambies de plan. Los mensajes siguen llegando a tu bandeja.</p>
+              )}
+            </div>
+          )}
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-2">

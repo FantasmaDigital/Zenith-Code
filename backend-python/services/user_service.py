@@ -182,6 +182,32 @@ class UserService:
                          (normalize_slug(tenant),), fetch=True)
         return [self._public_user(r) for r in rows]
 
+    # ------------------------------------------------------------------
+    # Cupo de usuarios del plan
+    # ------------------------------------------------------------------
+    def seats_used(self, tenant: str, replacing_email: str = "", replacing_phone: str = "") -> int:
+        """Usuarios activos + invitaciones vigentes. No cuenta las invitaciones a ese correo/teléfono,
+        porque una nueva a la misma persona las reemplaza."""
+        self.ensure()
+        tenant = normalize_slug(tenant)
+        active = self._run("SELECT COUNT(*) AS n FROM zenith_users WHERE tenant = ? AND active = 1", (tenant,),
+                           fetch=True)[0]["n"]
+        pending = [i for i in self.list_invitations(tenant)
+                   if i["status"] == "pending"
+                   and not (replacing_email and i["email"] == replacing_email)
+                   and not (replacing_phone and i["phone"] == replacing_phone)]
+        return int(active) + len(pending)
+
+    def _assert_seat_available(self, tenant: str, used: int) -> None:
+        from services.billing_service import billing_service
+        limit = billing_service.plan_limit(tenant, "users")
+        if limit is not None and used >= limit:
+            raise ValueError(f"Tu plan permite {limit} usuarios y ya están ocupados. "
+                             "Desactiva un usuario, cancela una invitación o cambia de plan.")
+
+    def _active_count(self, tenant: str) -> int:
+        return sum(1 for u in self.list_users(tenant) if u["active"])
+
     def _find_by_identifier(self, tenant: str, identifier: str) -> Optional[Dict[str, Any]]:
         self.ensure()
         ident = (identifier or "").strip()
@@ -263,6 +289,8 @@ class UserService:
         if not row:
             raise LookupError("Usuario no encontrado.")
         is_self = acting_user_id is not None and int(acting_user_id) == int(user_id)
+        if active and not row["active"]:
+            self._assert_seat_available(tenant, self.seats_used(tenant))
         if role is not None:
             if role not in ROLES:
                 raise ValueError("Rol inválido.")
@@ -336,6 +364,7 @@ class UserService:
         if not email and not phone:
             raise ValueError("Indica un correo o un número de WhatsApp para invitar.")
         self._assert_unique(tenant, email, phone)
+        self._assert_seat_available(tenant, self.seats_used(tenant, email, phone))
         # Una nueva invitación a la misma persona reemplaza a la pendiente anterior
         for field, value in (("email", email), ("phone", phone)):
             if value:
@@ -413,6 +442,8 @@ class UserService:
             if not again or again["status"] != "pending":
                 raise LookupError("La invitación ya fue utilizada.")
             self._assert_unique(tenant, final_email, phone)
+            # El plan pudo bajar, o la invitación vencida renovarse, después de enviarla
+            self._assert_seat_available(tenant, self._active_count(tenant))
             self._run("UPDATE zenith_invitations SET status = 'accepted', accepted_at = ? WHERE id = ?",
                       (_iso(_now()), row["id"]))
             now = _iso(_now())  # aceptar la invitación ya inicia sesión

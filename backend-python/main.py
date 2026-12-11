@@ -401,6 +401,26 @@ def trial_set_days(tenant: str, req: TrialDays):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+class PaymentRegister(BaseModel):
+    plan: str = Field(..., max_length=20)
+    cycle: str = Field(..., max_length=10)
+
+@app.get("/api/billing/payments/{tenant}", dependencies=[Depends(require_superadmin)])
+def payment_quote(tenant: str, plan: str = "", cycle: str = ""):
+    """Cuánto cobrarle a la empresa (incluye la instalación si toca) y hasta cuándo quedaría activa."""
+    try:
+        return billing_service.payment_quote(tenant, plan, cycle)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/billing/payments/{tenant}", dependencies=[Depends(require_superadmin)])
+def payment_register(tenant: str, req: PaymentRegister):
+    """Anota un pago recibido por fuera y activa la empresa."""
+    try:
+        return billing_service.register_payment(tenant, req.plan, req.cycle)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 @app.post("/api/billing/demo-requests/{request_id}/activate", dependencies=[Depends(require_superadmin)])
 def demo_request_activate(request_id: str, req: DemoActivate):
     """Crea la empresa con los datos de la solicitud y arranca su prueba (7 días por defecto)."""
@@ -484,7 +504,17 @@ def billing_me(authorization: Optional[str] = Header(default=None)):
         return {"subscription": None}
     safe = {k: sub.get(k) for k in ("plan_key", "plan_name", "cycle", "price", "status", "next_billing_at",
                                     "paid_until", "created_at")}
-    return {"subscription": safe}
+    usage = None
+    if billing_service.plan_limit(tenant, "users") is not None:
+        from services.metrics_service import metrics_service
+        with tenant_context(tenant):
+            usage = {
+                "ai_replies": {"used": metrics_service.replies_this_month(),
+                               "limit": billing_service.plan_limit(tenant, "ai_replies")},
+                "users": {"used": user_service.seats_used(tenant),
+                          "limit": billing_service.plan_limit(tenant, "users")},
+            }
+    return {"subscription": safe, "usage": usage}
 
 @router.post("/api/billing/cancel")
 def billing_cancel(authorization: Optional[str] = Header(default=None)):
@@ -1147,7 +1177,8 @@ async def receive_gateway_message(request: Request):
         )
 
     reply_text = ai_service.generate_reply(session_id=from_number, user_message=user_text)
-    whatsapp_service.send_text_message(to_phone=from_number, message_text=reply_text)
+    if reply_text:
+        whatsapp_service.send_text_message(to_phone=from_number, message_text=reply_text)
 
     return JSONResponse(content={
         "status": "processed",
